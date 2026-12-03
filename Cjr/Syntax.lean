@@ -28,6 +28,10 @@ structure FutureId where
   id : Nat
   deriving DecidableEq, Repr, BEq
 
+structure MutexId where
+  id : Nat
+  deriving DecidableEq, Repr, BEq
+
 inductive Ty where
   | int | float | bool | unit
   | struct (fields : List Ty)
@@ -40,6 +44,7 @@ inductive Lit where
   | int (n : Int) | float (n : Int) | bool (b : Bool) | unit
   | ptr (l : Loc) | null | obj (o : Loc) | stack (l : Loc)
   | exception (id : ExceptionId)
+  | mutex (id : MutexId)
   | future (id : FutureId)
   deriving DecidableEq, Repr
 inductive BinOp where
@@ -80,6 +85,10 @@ inductive Expr where
   | throwE (operand : Expr)
   | tryE (body : Expr) (handlers : List Catch) (cleanup : Option Expr)
   | spawn (body : Expr)
+  | mutexNew
+  /-- A body requests synchronized acquisition with automatic release. -/
+  | lockE (receiver : Expr) (body : Option Expr)
+  | unlockE (receiver : Expr)
   | get (future : Expr)
   deriving Repr, BEq
 inductive Catch where
@@ -143,6 +152,9 @@ mutual
   | .tryE e hs cleanup => .tryE (substitute x r e)
       (substituteCatches x r hs) (substituteCleanup x r cleanup)
   | .spawn e => .spawn (substitute x r e)
+  | .mutexNew => .mutexNew
+  | .lockE e body => .lockE (substitute x r e) (substituteCleanup x r body)
+  | .unlockE e => .unlockE (substitute x r e)
   | .get e => .get (substitute x r e)
  termination_by structural e => e
  def substituteVal (x : String) (r : Replacement) : Val → Val
@@ -202,6 +214,7 @@ def binOpEval : BinOp → Val → Val → Option Val
   | .and, .lit (.bool a), .lit (.bool b) => some (.lit (.bool (a && b)))
   | .refEq, .lit (.exception a), .lit (.exception b) => some (.lit (.bool (a == b)))
   | .refEq, .lit (.obj a), .lit (.obj b) => some (.lit (.bool (a == b)))
+  | .refEq, .lit (.mutex a), .lit (.mutex b) => some (.lit (.bool (a == b)))
   | .refEq, .lit (.future a), .lit (.future b) => some (.lit (.bool (a == b)))
   | _, _, _ => none
 

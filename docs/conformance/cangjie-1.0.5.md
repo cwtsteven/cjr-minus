@@ -4,7 +4,8 @@ Stage 1 establishes the contract for the accepted concurrency milestone. Stage 2
 implements the [sequential exception fragment](sequential-exceptions.md).
 Stage 3 implements [threads and futures](threads-and-futures.md), with private
 stacks, capture validation, blocking/repeatable get, exception propagation and
-main exit. Mutexes and race diagnostics remain later stages.
+main exit. Stage 4 implements reentrant mutexes and synchronized cleanup.
+Race diagnostics are scheduled for stage 5.
 
 The target is **Cangjie 1.0.5, cjnative**. The native observations below were made
 with `Cangjie Compiler: 1.0.5 (cjnative)`, target `aarch64-apple-darwin`, on
@@ -311,7 +312,35 @@ executables were missing when the first check was attempted. Lean 4.24.0 and Lak
 are now installed persistently under `~/.elan`, with shell startup configured to
 find them. The project still uses its unchanged `lean-toolchain` pin.
 
-Stages 1–3 are complete. G1 and G3 remain explicit downstream prerequisites.
+Stages 1–4 are complete. G1 and G3 remain stage-5 prerequisites.
 The [stage-2 report](sequential-exceptions.md) and [stage-3 report](threads-and-futures.md)
-record their APIs, proofs, emission and acceptance checks. Reentrant mutexes and
-synchronized cleanup are stage 4.
+record the exception and thread interfaces.
+
+## Stage 4 implementation
+
+In the Lean syntax, `mutexNew` creates a fresh shared mutex, `lockE m none`
+locks it, `unlockE m` releases it and `lockE m (some body)` executes a synchronized
+block. The evaluation context computes the receiver once. An available mutex
+records its owner and the number of reentries beyond the first acquisition.
+A contender suspends before entering the body. After final release a waiting
+thread may retry, with no FIFO or fairness guarantee. Unrelated threads remain
+eligible to run. Mutex and future waits participate in the same deadlock check.
+
+Successful synchronized entry pushes one unlock onto the existing cleanup
+stack. Both normal and exceptional completion run that unlock before resuming
+the enclosing continuation or publishing a child result. An unlock without
+ownership throws a fresh `IllegalSynchronizationStateException`. If a body
+manually releases its last acquisition, an illegal unlock during cleanup replaces
+the pending result under the ordinary finally rules.
+
+[Ownership proofs](../../Cjr/Concurrent/Mutex.lean) establish reentrant depth
+and the effect of a matching release. The [global proofs](../../Cjr/Concurrent/Properties.lean)
+show that another thread's transition preserves a held lock's owner and exact
+depth, and that synchronized cleanup consumes one guard for either completion.
+
+Run `lake exe test-threads` to execute the examples under both schedulers,
+including a mixed future/mutex deadlock after nested unwinding. Run
+`lake exe cjr --emit thread_mutex_failed_child` to inspect the generated
+failed-child example. The [native results](../../tests/conformance/cangjie-1.0.5/mutexes.json)
+record the six emitted stage-4 cases checked with Cangjie 1.0.5. The separate
+`mutex_unwind` probe also checks partial and final release using native tryLock.

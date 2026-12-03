@@ -58,7 +58,11 @@ def analyze (env : Env) (e : Expr) : Analysis :=
       tainted := false
       errors := (bad.map ("spawn captures mutable local or capturing closure: " ++ ·)) ++ a.errors}
   | .tryE body hs cleanup => combine (combine (analyze env body) (analyzeCatches env hs)) (analyzeCleanup env cleanup)
-  | .exceptionNew _ => {}
+  | .mutexNew | .exceptionNew _ => {}
+  | .unlockE e => {analyze env e with tainted := false}
+  | .lockE e body =>
+    let b := analyzeCleanup env body
+    {combine (analyze env e) b with tainted := b.tainted}
   | .assign x e | .structStore x _ e =>
     let a := analyze env e
     {a with free := x :: a.free, tainted := false}

@@ -1,4 +1,5 @@
 import Cjr.Cangjie.Environment
+import Cjr.Exceptions.Types
 
 namespace Cjr.Cangjie
 
@@ -19,6 +20,7 @@ def lit : Lit → String
   | .obj _ => unsupported "object reference literal"
   | .stack _ => unsupported "stack slot"
   | .exception _ => unsupported "runtime exception reference"
+  | .mutex _ => unsupported "runtime mutex reference"
   | .future _ => unsupported "runtime future reference"
 def lam (ind body : String) : String := "{ =>\n" ++ ind ++ "    " ++ body ++ "\n" ++ ind ++ "}()"
 def paren (s : String) : String := "(" ++ s ++ ")"
@@ -189,6 +191,11 @@ def ex (env : Env) (ind : String) (e : Expr) : String :=
         " = " ++ asArg ind a (ex env (argIndent ind a) a)
     | .exceptionNew name => name ++ "()"
     | .spawn body => "spawn { =>\n" ++ ind2 ++ ex env ind2 body ++ nl ++ ind ++ "}"
+    | .mutexNew => "Mutex()"
+    | .lockE m none => paren (asArg ind m (ex env (argIndent ind m) m)) ++ ".lock()"
+    | .unlockE m => paren (asArg ind m (ex env (argIndent ind m) m)) ++ ".unlock()"
+    | .lockE m (some body) => "synchronized(" ++ asArg ind m (ex env (argIndent ind m) m) ++
+        ") {" ++ nl ++ ind2 ++ ex env ind2 body ++ nl ++ ind ++ "}"
     | .get future => paren (asArg ind future (ex env (argIndent ind future) future)) ++ ".get()"
     | .throwE operand => "throw " ++ asArg ind operand (ex env (argIndent ind operand) operand)
     | .tryE body hs cleanup => "try {\n" ++ ind2 ++ ex env ind2 body ++ nl ++ ind ++ "}" ++
@@ -310,7 +317,7 @@ def prelude : String :=
 
 def printProgUsing (strictAnd : Bool) (rules : CopyRules) (p : Prog) : String :=
   let env : Env := {cls := p.classes, sty := p.structs, fns := p.fns, copyRules := rules, strictAnd := strictAnd, checked := strictAnd, nativeOptions := p.nativeOptions, exceptionTypes := p.exceptionTypes}
-  prelude ++
+  let source := prelude ++
   (if p.fns.any (fun k => bulkCopyMethod rules k.body) then
     "foreign func memmove(dst: CPointer<Unit>, src: CPointer<Unit>, size: UIntNative): CPointer<Unit>\n" else "") ++
   catAll (p.exceptionTypes.map (fun d => "\nopen class " ++ d.name ++ " <: " ++ d.parent ++ " {}\n")) ++
@@ -318,6 +325,11 @@ def printProgUsing (strictAnd : Bool) (rules : CopyRules) (p : Prog) : String :=
   catAll (p.classes.map (fun d => nl ++ printDecl env "class" d)) ++
   catAll ((p.fns.filter (·.owner.isNone)).map (fun k => nl ++ printFn env "" k)) ++
   "\nmain(): Unit {\n    " ++ ex env "    " p.main ++ "\n}\n"
+  -- Scan type names in both generated expressions and caller-supplied signatures.
+  let names := source.split (fun c => !(c.isAlphanum || c == '_'))
+  if names.contains "Mutex" || names.contains Exceptions.illegalSynchronization then
+    "import std.sync.*\n\n" ++ source
+  else source
 def printProgWith (rules : CopyRules) (p : Prog) : String := printProgUsing false rules p
 def printProg (p : Prog) : String := printProgWith {} p
 end Cjr.Cangjie

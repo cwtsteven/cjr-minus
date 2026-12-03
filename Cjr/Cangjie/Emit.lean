@@ -23,6 +23,10 @@ Ordinary caller-supplied types retain the existing emitter's limitations. -/
 def checkExceptions (ds : List ExceptionDecl) (e : Expr) : List String :=
   match e with
   | .exceptionNew name => if Exceptions.knownType ds name then [] else ["unknown exception type: " ++ name]
+  | .mutexNew => []
+  | .lockE (.val (.lit _)) _ | .unlockE (.val (.lit _)) => ["expected a mutex expression"]
+  | .lockE e body => checkExceptions ds e ++ checkExceptionCleanup ds body
+  | .unlockE e => checkExceptions ds e
   | .throwE (.val (.lit _)) => ["throw needs an exception expression, not a runtime literal"]
   | .get (.val (.lit _)) => ["get needs a future expression, not a runtime literal"]
   | .throwE e | .spawn e | .get e => checkExceptions ds e
@@ -82,7 +86,7 @@ def checkProg (p : Prog) : List String := Id.run do
   errors := errors ++ Concurrent.Captures.check p.main
   errors := errors ++ duplicates (p.fns.map (fun k => (k.owner.getD "") ++ "." ++ k.name))
   for d in p.classes ++ p.structs do
-    if d.name == "Exception" || d.name == "Error" then
+    if d.name == "Exception" || d.name == "Error" || d.name == Exceptions.illegalSynchronization then
       errors := errors ++ ["layout shadows a reserved exception root: " ++ d.name]
     if !identifier d.name then errors := errors ++ ["invalid layout name: " ++ d.name]
     errors := errors ++ duplicates (d.fields.map Prod.fst)

@@ -7,6 +7,12 @@ theorem advance_sound {w w' : World} {tid : ThreadId} {t : Thread}
   all_goals simp_all
   all_goals try subst w'
   all_goals first
+    | exact .newMutex (by assumption) (by assumption) (by assumption)
+    | exact .lock (by assumption) (by assumption) (by assumption) (by assumption)
+    | solve_by_elim [ThreadStep.waitLock]
+    | exact .retryLock (by assumption) (by assumption)
+    | exact .unlock (by assumption) (by assumption) (by assumption) (by assumption)
+    | exact .illegalUnlock (by assumption) (by assumption) (by assumption) (by assumption)
     | exact .spawn (by assumption) (by assumption) (And.left (by assumption)) (And.right (by assumption))
     | exact .local (by assumption) (Exceptions.step_sound (by assumption))
     | exact .block (by assumption) (by assumption) (by assumption)
@@ -76,6 +82,7 @@ theorem observe_same_exception (w : World) (tid : ThreadId) (t : Thread) (exn : 
   | thread active lookup proof =>
     cases proof with
     | «local» => exact old
+    | newMutex | lock | waitLock | retryLock | unlock | illegalUnlock => exact old
     | block => exact old
     | get => exact old
     | wake => exact old
@@ -148,7 +155,7 @@ theorem runWith_raised (h : runWith scheduler fuel e s = .raised exn last) :
 theorem next_thread_monotone (h : Step w w') : w.nextThread ≤ w'.nextThread := by
   cases h with
   | thread _ _ proof =>
-    cases proof <;> simp [localWorld, spawnWorld, blockWorld, observeWorld, putThread, publishWorld]
+    cases proof <;> simp [localWorld, spawnWorld, blockWorld, waitMutexWorld, newMutexWorld, acquireWorld, releaseWorld, illegalUnlockWorld, observeWorld, putThread, publishWorld]
 
 theorem spawn_requires_safe_body (status : t.status = .running) (control : t.control = .eval (.spawn body))
     (h : advance w tid t = some w') : Captures.stackFree body = true ∧ fresh w = true := by
@@ -156,5 +163,43 @@ theorem spawn_requires_safe_body (status : t.status = .running) (control : t.con
   split at h
   · simpa using (by assumption : (Captures.stackFree body && fresh w) = true)
   · contradiction
+
+/-- A step by any other thread preserves the exact owner and nesting depth. -/
+theorem other_thread_preserves_lock (h : ThreadStep w tid t w')
+    (held : w.mutexes.lookup mid = some (.held owner n)) (other : tid ≠ owner) :
+    w'.mutexes.lookup mid = some (.held owner n) := by
+  cases h with
+  | newMutex _ _ unused =>
+    have ne : mid ≠ ⟨w.nextMutex⟩ := by intro eq; rw [eq, unused] at held; contradiction
+    simpa [newMutexWorld, lookup_insert_other, ne, observeWorld, putThread] using held
+  | lock running control lookup acquired =>
+    rename_i m next key body
+    by_cases eq : mid = key
+    · subst key
+      rw [held] at lookup
+      cases lookup
+      simp [Mutex.acquire, other] at acquired
+    · simpa [acquireWorld, lookup_insert_other, ne_eq, eq, putThread] using held
+  | unlock running control lookup released =>
+    rename_i m key next
+    by_cases eq : mid = key
+    · subst key
+      rw [held] at lookup
+      cases lookup
+      simp [Mutex.release, other] at released
+    · simpa [releaseWorld, lookup_insert_other, ne_eq, eq, observeWorld, putThread] using held
+  | _ => exact held
+
+theorem synchronized_registers_one_unlock (t : Thread) (mid : MutexId) (body : Expr) :
+    (acquiredThread t mid (some body)).frames =
+      .ensure (some (.unlockE (.val (.lit (.mutex mid))))) :: t.frames := rfl
+
+/-- Normal return and throw both consume the guard and run precisely its saved unlock.
+The ordinary finally rules then resume or replace the pending completion. -/
+theorem synchronized_cleanup (t : Thread) (mid : MutexId) (body : Expr)
+    (pending : Exceptions.Completion) (s : State) :
+    Exceptions.Step ⟨.complete pending, (acquiredThread t mid (some body)).frames, s⟩
+      ⟨.eval (.unlockE (.val (.lit (.mutex mid)))), .finally pending :: t.frames, s⟩ :=
+  Exceptions.Step.ensure
 
 end Cjr.Concurrent

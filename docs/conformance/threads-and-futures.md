@@ -5,7 +5,7 @@ propagation, main-thread exit, and capture validation. The Lean machine reuses
 stage 2's exception handling and cleanup. Checked emission produces native
 Cangjie 1.0.5 thread programs.
 
-Mutexes and race detection are later stages. The current interleaving runner
+Stage 4 adds [reentrant mutexes](cangjie-1.0.5.md#stage-4-implementation). Race detection is planned for stage 5. The current interleaving runner
 must not be used to claim defined Cangjie behavior for racing programs. The
 version-matched normative memory-ordering gap G1 remains open, particularly for
 ordinary shared-memory reads after a get that raises. The tests do not use such

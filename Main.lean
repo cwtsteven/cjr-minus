@@ -16,7 +16,7 @@ def demo : IO Unit := do
 def printablePrograms : List (String × Cjr.Cangjie.Prog) :=
   Cjr.Cangjie.Examples.programs ++ [("linked_list",Cjr.LinkedList.program),("list_iterator",Cjr.LinkedList.Iterator.program),("mergesort",Cjr.LinkedList.MergeSort.program)] ++
   Cjr.Exceptions.Examples.programs.map (fun (name,body,_) => ("exception_" ++ name, Cjr.Exceptions.Examples.sourceProgram body))
-  ++ Cjr.Concurrent.Examples.programs.map (fun (name,body,_,_) => ("thread_" ++ name, Cjr.Concurrent.Examples.sourceProgram body))
+  ++ (Cjr.Concurrent.Examples.programs ++ Cjr.Concurrent.Examples.mutexPrograms).map (fun (name,body,_,_) => ("thread_" ++ name, Cjr.Concurrent.Examples.sourceProgram body))
 
 /-- Emit a complete named sample to stdout or a .cj file. -/
 def main (args : List String) : IO Unit := do
@@ -28,7 +28,7 @@ def main (args : List String) : IO Unit := do
       | .done v _ => IO.println s!"{name}: {repr v}"
       | result => throw (IO.userError s!"{name}: {repr result}")
   | ["--threads"] =>
-    for (name, body, _, _) in Cjr.Concurrent.Examples.programs do
+    for (name, body, _, _) in (Cjr.Concurrent.Examples.programs ++ Cjr.Concurrent.Examples.mutexPrograms) do
       match Cjr.Concurrent.run 10000 body Cjr.Exceptions.Examples.initial with
       | .done v _ => IO.println s!"{name}: {repr v}"
       | result => throw (IO.userError s!"{name}: {repr result}")

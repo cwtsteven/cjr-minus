@@ -1,16 +1,14 @@
 import Cjr.Exceptions.Properties
 import Cjr.Concurrent.Captures
+import Cjr.Concurrent.Mutex
 
 namespace Cjr.Concurrent
 open Exceptions (Control Completion Frame)
 
-structure ThreadId where
-  id : Nat
-  deriving Repr, BEq, DecidableEq
-
 inductive Status where
   | running
   | waiting (future : FutureId)
+  | waitingMutex (mutex : MutexId)
   | finished
   deriving Repr, BEq, DecidableEq
 
@@ -30,6 +28,8 @@ structure World where
   state : State
   threads : FMap ThreadId Thread := []
   futures : FMap FutureId Future := []
+  mutexes : FMap MutexId Mutex := []
+  nextMutex : Nat := 0
   nextThread : Nat := 1
   failures : List (ThreadId × ExceptionId) := []
   deriving Repr
@@ -80,15 +80,56 @@ def publishWorld (w : World) (tid : ThreadId) (t : Thread) (result : Completion)
       | .returned _ => w.failures
       | .raised exn => w.failures ++ [(tid,exn)]}
 
+def waitMutexWorld (w : World) (tid : ThreadId) (t : Thread) (mid : MutexId) : World :=
+  putThread w tid {t with status := .waitingMutex mid}
+
+def newMutexWorld (w : World) (tid : ThreadId) (t : Thread) : World :=
+  let mid : MutexId := ⟨w.nextMutex⟩
+  {observeWorld w tid t (.returned (.lit (.mutex mid))) with
+    nextMutex := w.nextMutex + 1, mutexes := w.mutexes.insert mid .unlocked}
+
+/-- Register a single unlock on the existing unwind stack only after acquiring. -/
+def acquiredThread (t : Thread) (mid : MutexId) : Option Expr → Thread
+  | none => {t with control := .complete (.returned (.lit .unit))}
+  | some body => {t with
+      control := .eval body
+      frames := .ensure (some (.unlockE (.val (.lit (.mutex mid))))) :: t.frames}
+
+def acquireWorld (w : World) (tid : ThreadId) (t : Thread) (mid : MutexId)
+    (body : Option Expr) (held : Mutex) : World :=
+  {putThread w tid (acquiredThread t mid body) with mutexes := w.mutexes.insert mid held}
+
+def releaseWorld (w : World) (tid : ThreadId) (t : Thread) (mid : MutexId) (next : Mutex) : World :=
+  {observeWorld w tid t (.returned (.lit .unit)) with mutexes := w.mutexes.insert mid next}
+
+/-- Use the ordinary exception machine to allocate and throw a fresh typed exception. -/
+def illegalUnlockWorld (w : World) (tid : ThreadId) (t : Thread) : World :=
+  putThread w tid {t with control := .eval (.throwE (.exceptionNew Exceptions.illegalSynchronization))}
+
 /-- A selected thread advances one machine or concurrency transition. Waiting
 threads retain their continuation and cannot consume a pending result. -/
 def advance (w : World) (tid : ThreadId) (t : Thread) : Option World :=
   match t.status with
   | .finished => none
+  | .waitingMutex mid => match w.mutexes.lookup mid with
+    | some .unlocked => some (putThread w tid {t with status := .running})
+    | _ => none
   | .waiting fid => match w.futures.lookup fid with
     | some ⟨_,some result⟩ => some (observeWorld w tid t result)
     | _ => none
   | .running => match t.control, t.frames with
+    | .eval .mutexNew, _ =>
+      if (w.mutexes.lookup ⟨w.nextMutex⟩).isNone then some (newMutexWorld w tid t) else none
+    | .eval (.lockE (.val (.lit (.mutex mid))) body), _ => match w.mutexes.lookup mid with
+      | none => none
+      | some m => match m.acquire tid with
+        | none => some (waitMutexWorld w tid t mid)
+        | some held => some (acquireWorld w tid t mid body held)
+    | .eval (.unlockE (.val (.lit (.mutex mid)))), _ => match w.mutexes.lookup mid with
+      | none => none
+      | some m => match m.release tid with
+        | .ok next => some (releaseWorld w tid t mid next)
+        | .error _ => some (illegalUnlockWorld w tid t)
     | .eval (.spawn body), _ =>
       if Captures.stackFree body && fresh w then some (spawnWorld w tid t body) else none
     | .eval (.get (.val (.lit (.future fid)))), _ => match w.futures.lookup fid with
@@ -115,6 +156,22 @@ the rules do not invoke advance or the executable concurrent step. -/
 inductive ThreadStep : World → ThreadId → Thread → World → Prop where
   | local (running : t.status = .running) (proof : Exceptions.Step (loadThread w t) c) :
       ThreadStep w tid t (localWorld w tid t c)
+  | newMutex (running : t.status = .running) (control : t.control = .eval .mutexNew)
+      (unused : w.mutexes.lookup ⟨w.nextMutex⟩ = none) : ThreadStep w tid t (newMutexWorld w tid t)
+  | lock (running : t.status = .running) (control : t.control = .eval (.lockE (.val (.lit (.mutex mid))) body))
+      (lookup : w.mutexes.lookup mid = some m) (success : m.acquire tid = some held) :
+      ThreadStep w tid t (acquireWorld w tid t mid body held)
+  | waitLock (running : t.status = .running) (control : t.control = .eval (.lockE (.val (.lit (.mutex mid))) body))
+      (lookup : w.mutexes.lookup mid = some m) (busy : m.acquire tid = none) :
+      ThreadStep w tid t (waitMutexWorld w tid t mid)
+  | retryLock (waiting : t.status = .waitingMutex mid) (free : w.mutexes.lookup mid = some .unlocked) :
+      ThreadStep w tid t (putThread w tid {t with status := .running})
+  | unlock (running : t.status = .running) (control : t.control = .eval (.unlockE (.val (.lit (.mutex mid)))))
+      (lookup : w.mutexes.lookup mid = some m) (success : m.release tid = .ok next) :
+      ThreadStep w tid t (releaseWorld w tid t mid next)
+  | illegalUnlock (running : t.status = .running) (control : t.control = .eval (.unlockE (.val (.lit (.mutex mid)))))
+      (lookup : w.mutexes.lookup mid = some m) (failure : m.release tid = .error err) :
+      ThreadStep w tid t (illegalUnlockWorld w tid t)
   | spawn (running : t.status = .running) (control : t.control = .eval (.spawn body))
       (safe : Captures.stackFree body = true) (unused : fresh w = true) :
       ThreadStep w tid t (spawnWorld w tid t body)
@@ -146,11 +203,14 @@ def enabled (w : World) : List ThreadId :=
 def blockedOnly (w : World) : Bool :=
   w.threads.all (fun (_,t) => match t.status with
     | .running => false
+    | .waitingMutex mid => match w.mutexes.lookup mid with
+      | some (.held _ _) => true
+      | _ => false
     | .finished => true
     | .waiting fid => match w.futures.lookup fid with
       | some ⟨_,none⟩ => true
       | _ => false) &&
-  w.threads.any (fun (_,t) => match t.status with | .waiting _ => true | _ => false)
+  w.threads.any (fun (_,t) => match t.status with | .waiting _ | .waitingMutex _ => true | _ => false)
 
 abbrev Scheduler := ThreadId → List ThreadId → ThreadId
 

@@ -1,0 +1,60 @@
+{
+  "compiler": "Cangjie Compiler: 1.0.5 (cjnative)\nTarget: aarch64-apple-darwin",
+  "evidence": "Native outcomes and capture diagnostics; not exhaustive schedules or a normative memory-model proof",
+  "cases": [
+    {
+      "name": "mutex_counter",
+      "outcome": "done",
+      "expected": 42,
+      "run_exit": 0,
+      "diagnostics": 0,
+      "emitted_source_sha256": "1dae42d31a2c7e052c52f2c385de814c843641b6c8c7c3c8df770fc21777fa18",
+      "asserted_source_sha256": "b8735cb0d3ab7dada7769731877d8126b4f1c5b85d1fa480ce44fc704ebf791e"
+    },
+    {
+      "name": "mutex_nested",
+      "outcome": "done",
+      "expected": 42,
+      "run_exit": 0,
+      "diagnostics": 0,
+      "emitted_source_sha256": "45cf60a9ff4e3b966f2ac2c6e53beca839a34787e602c76615f97f5f2a5c5113",
+      "asserted_source_sha256": "f645fe7afac9dea04b901fe677cd26bf72e7eb04ca933c0d36027ee241ccf370"
+    },
+    {
+      "name": "mutex_distinct",
+      "outcome": "done",
+      "expected": 42,
+      "run_exit": 0,
+      "diagnostics": 0,
+      "emitted_source_sha256": "0a4f8984aa49812a564b19e8a963c5e17bdc0bf06e5d82c1faf98c8496f59c6a",
+      "asserted_source_sha256": "a7ccbec3b12878547c43958f2bc2517600d68838b7e4936409df7a1d24e1cd9f"
+    },
+    {
+      "name": "mutex_nonowner",
+      "outcome": "done",
+      "expected": 42,
+      "run_exit": 0,
+      "diagnostics": 0,
+      "emitted_source_sha256": "02ff7e68bccf22340ac09aff4a6dcffa2b99a050355aec07f4988e0929519b44",
+      "asserted_source_sha256": "a0f379447016c8ef3fc20ac649d776cfaf5f45a585acc067f63f339807d2b42d"
+    },
+    {
+      "name": "mutex_failed_child",
+      "outcome": "done",
+      "expected": 1,
+      "run_exit": 0,
+      "diagnostics": 1,
+      "emitted_source_sha256": "35a9a261fd274935d9cd4361896d128cbf8950bab8e00a6df35009ed8ea1b59c",
+      "asserted_source_sha256": "ac8404d5ddc51f80a4446c88d71db42a03bfbd01a2f421fb60bd038bd10d82a1"
+    },
+    {
+      "name": "mutex_cleanup_failure",
+      "outcome": "done",
+      "expected": 42,
+      "run_exit": 0,
+      "diagnostics": 0,
+      "emitted_source_sha256": "4255785c7e2541d9f5bdd9ad0cc5011c88d5c46a81e86c2a059546696d9de78f",
+      "asserted_source_sha256": "29e43fb71e72c2ccdc5b4f38fdb16fa6cf6461d2f4077cdbf8f51078aca97f98"
+    }
+  ]
+}

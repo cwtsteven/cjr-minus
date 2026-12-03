@@ -29,7 +29,7 @@ def main (args : List String) : IO Unit := do
   let outDir := args.headD ".lake/thread-output"
   IO.FS.createDirAll outDir
   let mut manifest : List Json := []
-  for (name, body, expected, failures) in programs do
+  for (name, body, expected, failures) in programs ++ mutexPrograms do
     check (name ++ " round robin") (returns roundRobin body expected)
     check (name ++ " main first") (returns mainFirst body expected)
     check (name ++ " failure publication count") (match Concurrent.run 10000 body initial with
@@ -41,6 +41,26 @@ def main (args : List String) : IO Unit := do
     IO.FS.writeFile (outDir ++ "/" ++ name ++ ".cj") source
     manifest := manifest ++ [Json.mkObj [("name",toJson name),("expected",toJson expected),
       ("failures",toJson failures),("outcome",toJson "done")]]
+  let lockCycle := Expr.letE (some "m") .mutexNew
+    (.lockE (.var "m") (some (.seq
+      (.tryE (.lockE (.var "m") (some (.throwE first))) [.handler [] none unit] none)
+      (.get (.spawn (.lockE (.var "m") none))))))
+  check "inner unwind leaves the outer lock held across a competing future wait"
+    (match Concurrent.run 500 lockCycle initial with
+     | .deadlock w => w.mutexes.lookup ⟨0⟩ == some (.held ⟨0⟩ 0) &&
+         (w.threads.lookup ⟨1⟩).any (fun t => t.status == .waitingMutex ⟨0⟩)
+     | _ => false)
+  for (_, body, _, _) in mutexPrograms do
+    check "all mutex acquisitions released at exit" (match Concurrent.run 10000 body initial with
+      | .done _ w => w.mutexes.all (fun (_, lock) => decide (lock = .unlocked))
+      | _ => false)
+  check "synchronization exception type imports std.sync even without a lock operation"
+    (match Cangjie.emit (sourceProgram (.tryE (int 42) [.handler [Exceptions.illegalSynchronization] none (int 0)] none)) with
+     | .ok source => source.startsWith "import std.sync"
+     | _ => false)
+  check "built-in synchronization exception is final"
+    (!Exceptions.validDeclarations [⟨"Custom", Exceptions.illegalSynchronization⟩])
+  rejects "runtime mutex cannot be emitted" (.val (.lit (.mutex ⟨0⟩)))
   let raisedProgram : Cangjie.Prog := {exceptionTypes := declarations, main := mainRaised}
   let raisedSource ← match Cangjie.emit raisedProgram with
     | .ok source => pure source | .error errors => throw (IO.userError s!"main raised: {errors}")
@@ -106,4 +126,4 @@ def main (args : List String) : IO Unit := do
       | _, _ => false)
   for (_,e,expected) in Cjr.Exceptions.Examples.programs do
     check "sequential exceptions preserved" (returns roundRobin e expected)
-  IO.println s!"Thread checks passed: {programs.length} programs under two schedulers, capture rejection, blocking, deadlock, failure identity, main exit, and sequential compatibility."
+  IO.println s!"Thread checks passed: {programs.length + mutexPrograms.length} programs under two schedulers, capture rejection, blocking, deadlock, failure identity, main exit, and sequential compatibility."

@@ -60,6 +60,43 @@ def mainRaised : Expr := .seq (.spawn (.whileE (.val (.lit (.bool true))) unit))
 def distinctFutures : Expr := bindFuture "a" (int 20) (bindFuture "b" (int 22)
   (.ifE (.binOp .refEq (.var "a") (.var "b")) (int 0) (.binOp .plus (getVar "a") (getVar "b"))))
 
+private def m : Expr := .var "m"
+private def withMutex (body : Expr) : Expr := .letE (some "m") .mutexNew body
+private def guarded (body : Expr) : Expr := .lockE m (some body)
+private def illegal (body : Expr) : Expr :=
+  .tryE body [typed Exceptions.illegalSynchronization (int 42)] none
+
+/-- Two read/modify/write critical sections on the same shared object. -/
+def mutexCounter : Expr :=
+  let box := Expr.var "box"
+  let increment := guarded (.fieldStore box 0 (.binOp .plus (.fieldLoad box 0) (int 1)))
+  withMutex (.letE (some "box") (.new [] [int 40])
+    (bindFuture "f" increment (.seq increment (.seq (getVar "f") (.fieldLoad box 0)))))
+
+def mutexNested : Expr := withMutex
+  (.seq (.lockE m none) (.seq (guarded (guarded unit)) (.seq (.unlockE m) (int 42))))
+
+def distinctMutexes : Expr := withMutex (.letE (some "other") .mutexNew
+  (.ifE (.binOp .refEq m (.var "other")) (int 0)
+    (guarded (.get (.spawn (.lockE (.var "other") (some (int 42))))))))
+
+def nonownerUnlock : Expr := withMutex (guarded (.get (.spawn
+  (illegal (.seq (.unlockE m) (int 0))))))
+
+def failedGuard : Expr := withMutex (.letE (some "original") first
+  (bindFuture "failed" (guarded (.throwE (.var "original")))
+    (.tryE (.seq (getVar "failed") (int 0))
+      [.handler ["FirstException"] (some "e")
+        (guarded (same (.var "original") (.var "e")))] none)))
+
+def failedCleanup : Expr := withMutex (illegal
+  (guarded (.seq (.unlockE m) (.throwE first))))
+
+def mutexPrograms : List (String × Expr × Int × Nat) :=
+  [("mutex_counter", mutexCounter, 42, 0), ("mutex_nested", mutexNested, 42, 0),
+   ("mutex_distinct", distinctMutexes, 42, 0), ("mutex_nonowner", nonownerUnlock, 42, 0),
+   ("mutex_failed_child", failedGuard, 1, 1), ("mutex_cleanup_failure", failedCleanup, 42, 0)]
+
 def programs : List (String × Expr × Int × Nat) :=
   [("spawn_get", basic, 42, 0), ("repeat_get", repeated, 84, 0), ("nested_spawn", nested, 42, 0),
    ("multiple_waiters", multipleWaiters, 42, 0), ("independent_threads", independent, 42, 0),

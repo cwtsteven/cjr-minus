@@ -34,6 +34,9 @@ def renamePtr (l : Loc) (x : String) : Expr → Expr
   | .fieldStore a i b => .fieldStore (renamePtr l x a) i (renamePtr l x b)
   | .exceptionNew name => .exceptionNew name
   | .spawn e => .spawn (renamePtr l x e)
+  | .mutexNew => .mutexNew
+  | .lockE e body => .lockE (renamePtr l x e) (renameCleanup l x body)
+  | .unlockE e => .unlockE (renamePtr l x e)
   | .get e => .get (renamePtr l x e)
   | .throwE e => .throwE (renamePtr l x e)
   | .tryE e hs cleanup => .tryE (renamePtr l x e) (renameCatches l x hs) (renameCleanup l x cleanup)

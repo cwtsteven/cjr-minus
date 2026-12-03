@@ -12,6 +12,7 @@ theorem baseStep_nonvalue (h : BaseStep e s e' s') : toVal e = none := by
     subst e
     exact nomatch h
 
+set_option maxHeartbeats 500000 in
 theorem decompose_fillItem (k : CtxItem) (e : Expr) (h : toVal e = none) :
     decompose (fillItem k e) = descend k (decompose e) := by
   cases k <;> cases e <;> simp_all only [toVal, Option.some_ne_none, fillItem, decompose, descend]

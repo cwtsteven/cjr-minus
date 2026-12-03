@@ -133,3 +133,14 @@ import Cjr
 #print axioms Cjr.Concurrent.sequential_step_lifts
 #print axioms Cjr.Concurrent.next_thread_monotone
 #print axioms Cjr.Concurrent.spawn_requires_safe_body
+
+-- Ownership and nesting of a single reentrant mutex.
+#print axioms Cjr.Concurrent.Mutex.release_after_acquire
+#print axioms Cjr.Concurrent.Mutex.competitor_waits
+#print axioms Cjr.Concurrent.Mutex.nonowner_release_fails
+#print axioms Cjr.Concurrent.Mutex.unlocked_release_fails
+#print axioms Cjr.Concurrent.Mutex.release_inner
+#print axioms Cjr.Concurrent.Mutex.release_final
+#print axioms Cjr.Concurrent.other_thread_preserves_lock
+#print axioms Cjr.Concurrent.synchronized_registers_one_unlock
+#print axioms Cjr.Concurrent.synchronized_cleanup

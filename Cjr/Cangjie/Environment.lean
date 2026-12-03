@@ -78,7 +78,7 @@ def bulkCopyLoop (rules : CopyRules) (body : Expr) : Bool :=
 
 def keywords : List String :=
   ["this", "super", "init", "main", "func", "let", "var", "type", "in", "is", "as",
-   "where", "match", "case", "class", "struct", "spawn", "true", "false", "if", "else",
+   "where", "match", "case", "class", "struct", "synchronized", "spawn", "true", "false", "if", "else",
    "while", "for", "do", "return", "break", "continue", "try", "catch", "finally", "throw"]
 def sanitize (x : String) : String :=
   if x == "this" then "self" else if keywords.contains x then x ++ "_" else x
@@ -105,6 +105,7 @@ mutual
 def classOf (env : Env) : Expr → Option String
   | .var x => varClass env x
   | .exceptionNew name => some name
+  | .lockE _ (some body) => classOf env body
   | .get e => futureClass env e
   | .seq _ e => classOf env e
   | .letE binder init body =>
@@ -132,6 +133,7 @@ def classOf (env : Env) : Expr → Option String
 termination_by structural e => e
 
 def futureClass (env : Env) : Expr → Option String
+  | .lockE _ (some body) => futureClass env body
   | .spawn body => classOf env body
   | .var x => assoc x env.futureClasses
   | .seq _ e => futureClass env e

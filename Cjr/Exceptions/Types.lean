@@ -2,13 +2,16 @@ import Cjr.Syntax
 
 namespace Cjr.Exceptions
 
+def illegalSynchronization := "IllegalSynchronizationStateException"
+
 def knownType (ds : List ExceptionDecl) (name : String) : Bool :=
-  name == "Exception" || ds.any (fun d => d.name == name)
+  name == "Exception" || name == illegalSynchronization || ds.any (fun d => d.name == name)
 
 def subtypeFuel (ds : List ExceptionDecl) : Nat → String → String → Bool
   | 0, _, _ => false
   | n+1, child, parent =>
     if child == parent then knownType ds child
+    else if child == illegalSynchronization then parent == "Exception"
     else if child == "Exception" then false
     else match ds.find? (fun d => d.name == child) with
       | none => false
@@ -20,8 +23,8 @@ def subtype (ds : List ExceptionDecl) (child parent : String) : Bool :=
 /-- Finite, distinct, rooted declarations; fuel detects cycles without partial recursion. -/
 def validDeclarations (ds : List ExceptionDecl) : Bool :=
   (ds.map (·.name)).eraseDups.length == ds.length && ds.all (fun d =>
-    !d.name.isEmpty && d.name != "Exception" && d.name != "Error" &&
-    knownType ds d.parent && subtype ds d.name "Exception")
+    !d.name.isEmpty && d.name != "Exception" && d.name != "Error" && d.name != illegalSynchronization &&
+    d.parent != illegalSynchronization && knownType ds d.parent && subtype ds d.name "Exception")
 
 def matchesType (ds : List ExceptionDecl) (typeName : String) (types : List String) : Bool :=
   if types.isEmpty then subtype ds typeName "Exception"
