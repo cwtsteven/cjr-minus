@@ -1,0 +1,109 @@
+import Cjr.Concurrent.Examples
+import Cjr.Exceptions.Examples
+import Cjr.Examples
+import Lean.Data.Json
+open Cjr Lean
+open Cjr.Concurrent
+open Cjr.Concurrent.Examples
+open Cjr.Exceptions.Examples (int unit first initial declarations)
+
+private def check (name : String) (ok : Bool) : IO Unit :=
+  unless ok do throw (IO.userError ("Thread acceptance failed: " ++ name))
+private def rejects (name : String) (e : Expr) : IO Unit :=
+  check name (match Cangjie.emit (sourceProgram e) with | .error _ => true | _ => false)
+
+private def deadlocked : World :=
+  {state := initial, nextThread := 3,
+   threads := [(⟨0⟩,{control := .eval (.get (.val (.lit (.future ⟨1⟩)))), status := .waiting ⟨1⟩}),
+     (⟨1⟩,{control := .eval (.get (.val (.lit (.future ⟨2⟩)))), status := .waiting ⟨2⟩}),
+     (⟨2⟩,{control := .eval (.get (.val (.lit (.future ⟨1⟩)))), status := .waiting ⟨1⟩})],
+   futures := [(⟨1⟩,⟨⟨1⟩,none⟩),(⟨2⟩,⟨⟨2⟩,none⟩)]}
+
+private def driveMain : Nat → World → World
+  | 0, w => w
+  | n+1, w => match Concurrent.step ⟨0⟩ w with
+    | none => w
+    | some next => driveMain n next
+
+def main (args : List String) : IO Unit := do
+  let outDir := args.headD ".lake/thread-output"
+  IO.FS.createDirAll outDir
+  let mut manifest : List Json := []
+  for (name, body, expected, failures) in programs do
+    check (name ++ " round robin") (returns roundRobin body expected)
+    check (name ++ " main first") (returns mainFirst body expected)
+    check (name ++ " failure publication count") (match Concurrent.run 10000 body initial with
+      | .done _ w => w.failures.length == failures
+      | _ => false)
+    let source ← match Cangjie.emit (sourceProgram body) with
+      | .ok source => pure source
+      | .error errors => throw (IO.userError s!"{name}: {errors}")
+    IO.FS.writeFile (outDir ++ "/" ++ name ++ ".cj") source
+    manifest := manifest ++ [Json.mkObj [("name",toJson name),("expected",toJson expected),
+      ("failures",toJson failures),("outcome",toJson "done")]]
+  let raisedProgram : Cangjie.Prog := {exceptionTypes := declarations, main := mainRaised}
+  let raisedSource ← match Cangjie.emit raisedProgram with
+    | .ok source => pure source | .error errors => throw (IO.userError s!"main raised: {errors}")
+  IO.FS.writeFile (outDir ++ "/main_raised.cj") raisedSource
+  manifest := manifest ++ [Json.mkObj [("name",toJson "main_raised"),("outcome",toJson "raised"),
+    ("failures",toJson (1 : Nat))]]
+  IO.FS.writeFile (outDir ++ "/manifest.json") (Json.compress (toJson manifest))
+  for (name,e) in [("reject_capture",directCapture),("reject_transitive",transitiveCapture),
+      ("reject_nested",nestedCapture)] do
+    IO.FS.writeFile (outDir ++ "/" ++ name ++ ".cj") (Cangjie.printProgUsing true {} (sourceProgram e))
+  for e in [directCapture, transitiveCapture, nestedCapture,
+      Expr.varBind "x" (int 1) (.spawn (.assign "x" (int 2))),
+      .varBind "x" (int 1) (.recE (some "self") none
+        (.seq (.var "x") (.get (.spawn (.app (.var "self") unit)))))] do
+    check "capture rejected before executing" (match Concurrent.run 1000 e initial with | .invalidCapture _ => true | _ => false)
+    rejects "capture refused by checked emission" e
+  let unsafeClosure : Expr := .spawn (.val (.recE none none (.stackLoad (.val (.lit (.stack 0))))))
+  check "runtime backstop rejects substituted stack references" (!Captures.stackFree unsafeClosure)
+  check "runtime capture guard is enforced by spawn"
+    ((Concurrent.step ⟨0⟩ (Concurrent.start unsafeClosure initial)).isNone)
+  let blocked := driveMain 50 (Concurrent.start basic initial)
+  check "pending get suspends only its caller"
+    ((blocked.threads.lookup ⟨0⟩).any (fun t => t.status == .waiting ⟨1⟩) &&
+     (blocked.threads.lookup ⟨1⟩).any (fun t => t.status == .running) &&
+     (Concurrent.step ⟨0⟩ blocked).isNone && (Concurrent.step ⟨1⟩ blocked).isSome)
+  let foreignStack : World := {
+    state := initial
+    threads := [(⟨0⟩,{control := .eval (int 7), stack := [(⟨5⟩,.lit (.int 7))]}),
+      (⟨1⟩,{control := .eval (.stackLoad (.val (.lit (.stack 5))))})]}
+  check "a child cannot read another thread's stack slot"
+    ((Concurrent.step ⟨1⟩ foreignStack).isNone)
+  check "waiting cycle is deadlock, not stuck or timeout" (match runWorld roundRobin 100 ⟨0⟩ deadlocked with
+    | .deadlock _ => true | _ => false)
+  check "invalid handle is stuck" (match Concurrent.run 100 (.get (.val (.lit (.future ⟨9⟩)))) initial with
+    | .stuck _ => true | _ => false)
+  check "non-future operand is stuck" (match Concurrent.run 100 (.get (int 1)) initial with | .stuck _ => true | _ => false)
+  check "live infinite child is timeout, not deadlock"
+    (match Concurrent.run 100 (.get (.spawn (.whileE (.val (.lit (.bool true))) unit))) initial with
+      | .timeout _ => true | _ => false)
+  check "invalid scheduler is explicit"
+    (match runWith (fun _ _ => ⟨99⟩) 100 basic initial with | .invalidSchedule _ _ => true | _ => false)
+  check "main exit does not join child"
+    (match runWith mainFirst 100 mainExit initial with
+      | .done (.lit (.int 7)) w => (w.futures.lookup ⟨1⟩).any (fun f => f.result.isNone)
+      | _ => false)
+  check "main exception exits without joining child after its own unwinding"
+    (match Concurrent.run 1000 mainRaised initial with
+      | .raised exn w => w.state.exceptions.lookup exn == some "FirstException" &&
+          (w.futures.lookup ⟨1⟩).any (fun f => f.result.isNone)
+      | _ => false)
+  check "failed child executes finally before publishing"
+    (match Concurrent.run 1000 failedFinally initial with | .done _ w => w.state.nextException == 2 | _ => false)
+  check "main exception runs its own finally before exiting"
+    (match Concurrent.run 1000 (.tryE mainRaised [] (some (.new [] [int 1]))) initial with
+      | .raised _ w => w.state.next == 1 && w.state.obj.lookup (⟨0⟩,0) == some (.lit (.int 1))
+      | _ => false)
+  rejects "runtime future literal cannot be emitted" (.val (.lit (.future ⟨1⟩)))
+  rejects "literal get operand cannot be emitted" (.get (int 1))
+  for e in [Expr.app Cjr.Examples.factorial (int 5), Cjr.Examples.counter,
+      Cjr.Examples.rawRoundTrip, Cjr.Examples.objectRoundTrip, Cjr.Examples.structRoundTrip] do
+    check "original sequential results preserved" (match Cjr.run 2000 e stateInit, Concurrent.run 20000 e stateInit with
+      | .done v s, .done v' w => v == v' && reprStr s == reprStr w.state
+      | _, _ => false)
+  for (_,e,expected) in Cjr.Exceptions.Examples.programs do
+    check "sequential exceptions preserved" (returns roundRobin e expected)
+  IO.println s!"Thread checks passed: {programs.length} programs under two schedulers, capture rejection, blocking, deadlock, failure identity, main exit, and sequential compatibility."

@@ -1,0 +1,97 @@
+{
+  "compiler": "Cangjie Compiler: 1.0.5 (cjnative)\nTarget: aarch64-apple-darwin",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "evidence": "Native observations, not normative language guarantees or CJR execution",
+  "cases": [
+    {
+      "name": "catch_matching",
+      "source_sha256": "864d2ff15e3a431bd510d73d2b43992ea20292ed9adbf8d5de23907e14e226f6",
+      "compile_exit": 0,
+      "run_exit": 0,
+      "stdout": "111\n",
+      "stderr_contains": null,
+      "stderr_count": null
+    },
+    {
+      "name": "catch_rethrow",
+      "source_sha256": "aaa33acc1c78fdd7c940b1be1751637a1ade36d6eef136c96dbeddafba4059a1",
+      "compile_exit": 0,
+      "run_exit": 0,
+      "stdout": "111\n",
+      "stderr_contains": null,
+      "stderr_count": null
+    },
+    {
+      "name": "finally_completion",
+      "source_sha256": "909f4d4de387d3dcbcde8ba7a7ed008c38a709d736ceba87150fb50c1ec107b3",
+      "compile_exit": 0,
+      "run_exit": 0,
+      "stdout": "true\n",
+      "stderr_contains": null,
+      "stderr_count": null
+    },
+    {
+      "name": "future_success",
+      "source_sha256": "867dd8df995fadb2d04340bf8e0f0d1f494a9bdf00cd62bfc9e98ecbf467e78b",
+      "compile_exit": 0,
+      "run_exit": 0,
+      "stdout": "true\n",
+      "stderr_contains": null,
+      "stderr_count": null
+    },
+    {
+      "name": "future_failure",
+      "source_sha256": "04dcf4c106c84f198134d423c6af340cf206a6dcf46dc6c36130332a1beb081a",
+      "compile_exit": 0,
+      "run_exit": 0,
+      "stdout": "2\n",
+      "stderr_contains": "An exception has occurred:",
+      "stderr_count": 1
+    },
+    {
+      "name": "mutex_unwind",
+      "source_sha256": "b07378ff81ae8f18c8ea7f6c27544d4debe6910e8007389dae8f728f5b9cf325",
+      "compile_exit": 0,
+      "run_exit": 0,
+      "stdout": "true\n",
+      "stderr_contains": "An exception has occurred:",
+      "stderr_count": 1
+    },
+    {
+      "name": "main_exit",
+      "source_sha256": "73207432182cd51b2010102eb70eb519729f5b80d418c2d1bdde36626f6d80b7",
+      "compile_exit": 0,
+      "run_exit": 0,
+      "stdout": "main-exit\n",
+      "stderr_contains": null,
+      "stderr_count": null
+    },
+    {
+      "name": "uncaught_main",
+      "source_sha256": "e06dfa14551a8d0725be552ac4e217b187a13b2b0cf131715a9f7c8470ca15a5",
+      "compile_exit": 0,
+      "run_exit": 1,
+      "stdout": "main-cleanup\n",
+      "stderr_contains": "probe-main-failure",
+      "stderr_count": null
+    },
+    {
+      "name": "reject_mutable_capture",
+      "source_sha256": "5892bac0383310ff76e6c21d72bc856970abd85b268bfc7c036d0535882b7c32",
+      "compile_exit": 1,
+      "diagnostic": "error: lambda capturing mutable variables needs to be called directly\n ==> <repo>/tests/conformance/cangjie-1.0.5/reject_mutable_capture.cj:3:19:\n  | \n3 |     let f = spawn { local }\n  |                   ^^^^^^^^^ \n  | \nnote: 'local' is mutable\n ==> <repo>/tests/conformance/cangjie-1.0.5/reject_mutable_capture.cj:3:21:\n  | \n3 |     let f = spawn { local }\n  |                     ^^^^^ \n  | \n\n1 error generated, 1 error printed.\n"
+    },
+    {
+      "name": "reject_transitive_capture",
+      "source_sha256": "8ecdac937dfcf77d30e4985a38e4d83831a70b8ab72263795071e485ae6be20b",
+      "compile_exit": 1,
+      "diagnostic": "error: lambda captured a mutable variable transitively, lambda cannot be used as a expression\n ==> <repo>/tests/conformance/cangjie-1.0.5/reject_transitive_capture.cj:4:19:\n  | \n4 |     let f = spawn { readLocal() }\n  |                   ^ \n  | \n\n1 error generated, 1 error printed.\n"
+    },
+    {
+      "name": "throw_error_acceptance",
+      "source_sha256": "58b0d0a84b890e062c410b1be5debcd427e6788466183a8cb34ced26ac41b2d4",
+      "compile_exit": 0,
+      "observation": "Compiler accepts throwing an existing Error; contradicts the 1.0.5 guide"
+    }
+  ]
+}

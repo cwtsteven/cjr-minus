@@ -14,6 +14,20 @@ structure ObjId where
   loc : Loc
   deriving DecidableEq, Repr
 
+/-- Exception declarations describe only the selected nominal exception fragment. -/
+structure ExceptionDecl where
+  name : String
+  parent : String := "Exception"
+  deriving Repr, BEq
+
+structure ExceptionId where
+  id : Nat
+  deriving DecidableEq, Repr, BEq
+
+structure FutureId where
+  id : Nat
+  deriving DecidableEq, Repr, BEq
+
 inductive Ty where
   | int | float | bool | unit
   | struct (fields : List Ty)
@@ -25,9 +39,11 @@ inductive Ty where
 inductive Lit where
   | int (n : Int) | float (n : Int) | bool (b : Bool) | unit
   | ptr (l : Loc) | null | obj (o : Loc) | stack (l : Loc)
+  | exception (id : ExceptionId)
+  | future (id : FutureId)
   deriving DecidableEq, Repr
 inductive BinOp where
-  | plus | minus | mul | div | rem | le | eq | and | bitXor | bitAnd
+  | plus | minus | mul | div | rem | le | eq | and | bitXor | bitAnd | refEq
   deriving DecidableEq, Repr
 
 mutual
@@ -60,6 +76,15 @@ inductive Expr where
   | new (done : List Val) (todo : List Expr)
   | fieldLoad (e : Expr) (i : Nat)
   | fieldStore (obj : Expr) (i : Nat) (rhs : Expr)
+  | exceptionNew (typeName : String)
+  | throwE (operand : Expr)
+  | tryE (body : Expr) (handlers : List Catch) (cleanup : Option Expr)
+  | spawn (body : Expr)
+  | get (future : Expr)
+  deriving Repr, BEq
+inductive Catch where
+  /-- An empty type list is the wildcard pattern; none omits the binding. -/
+  | handler (types : List String) (binder : Binder) (body : Expr)
   deriving Repr, BEq
 end
 
@@ -113,6 +138,12 @@ mutual
   | .new vs es => .new (substituteVals x r vs) (substituteExprs x r es)
   | .fieldLoad e i => .fieldLoad (substitute x r e) i
   | .fieldStore a i b => .fieldStore (substitute x r a) i (substitute x r b)
+  | .exceptionNew name => .exceptionNew name
+  | .throwE e => .throwE (substitute x r e)
+  | .tryE e hs cleanup => .tryE (substitute x r e)
+      (substituteCatches x r hs) (substituteCleanup x r cleanup)
+  | .spawn e => .spawn (substitute x r e)
+  | .get e => .get (substitute x r e)
  termination_by structural e => e
  def substituteVal (x : String) (r : Replacement) : Val → Val
   | .lit l => .lit l
@@ -127,6 +158,15 @@ mutual
   | [] => []
   | e :: es => substitute x r e :: substituteExprs x r es
  termination_by structural es => es
+ def substituteCatches (x : String) (r : Replacement) : List Catch → List Catch
+  | [] => []
+  | .handler ts b e :: hs => .handler ts b (if binds x b then e else substitute x r e) ::
+      substituteCatches x r hs
+ termination_by structural hs => hs
+ def substituteCleanup (x : String) (r : Replacement) : Option Expr → Option Expr
+  | none => none
+  | some e => some (substitute x r e)
+ termination_by structural e => e
 end
 
 def subst (x : String) (v : Val) := substitute x (.immutable v)
@@ -160,6 +200,9 @@ def binOpEval : BinOp → Val → Val → Option Val
   | .le, .lit (.int a), .lit (.int b) => some (.lit (.bool (a ≤ b)))
   | .eq, .lit (.int a), .lit (.int b) => some (.lit (.bool (a == b)))
   | .and, .lit (.bool a), .lit (.bool b) => some (.lit (.bool (a && b)))
+  | .refEq, .lit (.exception a), .lit (.exception b) => some (.lit (.bool (a == b)))
+  | .refEq, .lit (.obj a), .lit (.obj b) => some (.lit (.bool (a == b)))
+  | .refEq, .lit (.future a), .lit (.future b) => some (.lit (.bool (a == b)))
   | _, _, _ => none
 
 @[simp] theorem toVal_val (v : Val) : toVal (.val v) = some v := rfl

@@ -9,6 +9,7 @@ def unsupported (what : String) : String := "/* unsupported: " ++ what ++ " */"
 def sym : BinOp → String
   | .plus => " + " | .minus => " - " | .mul => " * " | .div => " / " | .rem => " % "
   | .le => " <= " | .eq => " == " | .and => " && " | .bitXor => " ^ " | .bitAnd => " & "
+  | .refEq => " refEq " -- emitted as a function call by ex
 def lit : Lit → String
   | .int n => toString n
   | .float n => toString n ++ ".0"
@@ -17,6 +18,8 @@ def lit : Lit → String
   | .ptr _ => unsupported "raw address literal"
   | .obj _ => unsupported "object reference literal"
   | .stack _ => unsupported "stack slot"
+  | .exception _ => unsupported "runtime exception reference"
+  | .future _ => unsupported "runtime future reference"
 def lam (ind body : String) : String := "{ =>\n" ++ ind ++ "    " ++ body ++ "\n" ++ ind ++ "}()"
 def paren (s : String) : String := "(" ++ s ++ ")"
 def argIndent (ind : String) (e : Expr) : String := if isStmt e then ind ++ "    " else ind
@@ -77,7 +80,7 @@ def ex (env : Env) (ind : String) (e : Expr) : String :=
     | .recE f x body => match findBody env body with
       | some k => k.name
       | none => match f with
-        | none => "{ " ++ binderName x ++ " => " ++ ex env ind body ++ " }"
+        | none => "{ " ++ (if env.checked && x.isNone then "" else binderName x) ++ " => " ++ ex env ind body ++ " }"
         | some _ => unsupported "recursive closure"
     | .app f a =>
       let k := callTarget env f
@@ -109,13 +112,13 @@ def ex (env : Env) (ind : String) (e : Expr) : String :=
             ex (withTy env x d.name) ind e₂
         | none => ex (withPack env x (exvs env ind vs ++ exargs env ind es)) ind e₂
       | _ => "let " ++ sanitize x ++ " = " ++ asArg ind e₁ (ex env (argIndent ind e₁) e₁) ++
-          nl ++ ind ++ ex (withTyOpt env x (classOf env e₁)) ind e₂
+          nl ++ ind ++ ex (withFutureClass (withTyOpt env x (classOf env e₁)) x (futureClass env e₁)) ind e₂
     | .letE none a b | .seq a b => ex env ind a ++ nl ++ ind ++ ex env ind b
     | .varBind x a b =>
       if env.bulkCopy && x == "i" && a == .val (.lit (.int 0)) && bulkCopyLoop env.copyRules b
       then copySource env ind
       else "var " ++ sanitize x ++ " = " ++ asArg ind a (ex env (argIndent ind a) a) ++
-        nl ++ ind ++ ex (withTyOpt env x (classOf env a)) ind b
+        nl ++ ind ++ ex (withFutureClass (withTyOpt env x (classOf env a)) x (futureClass env a)) ind b
     | .assign x a => varName env x ++ " = " ++ asArg ind a (ex env (argIndent ind a) a)
     | .ifE c a b =>
       if simple a && simple b then
@@ -132,6 +135,8 @@ def ex (env : Env) (ind : String) (e : Expr) : String :=
         asArg ind b (ex env (argIndent ind b) b) ++ ")"
       else asOperand ind a (ex env (operandIndent ind a) a) ++ sym .and ++
         asOperand ind b (ex env (operandIndent ind b) b)
+    | .binOp .refEq a b => "refEq(" ++ asArg ind a (ex env (argIndent ind a) a) ++ ", " ++
+        asArg ind b (ex env (argIndent ind b) b) ++ ")"
     | .binOp op a b => asOperand ind a (ex env (operandIndent ind a) a) ++ sym op ++
         asOperand ind b (ex env (operandIndent ind b) b)
     | .alloc n => "unsafe { CPointer<Int64>(calloc(UIntNative(" ++ ex env ind n ++ "), UIntNative(8))) }"
@@ -182,6 +187,12 @@ def ex (env : Env) (ind : String) (e : Expr) : String :=
         " = " ++ asArg ind a (ex env (argIndent ind a) a)
     | .fieldStore s i a => paren (ex env ind s) ++ "." ++ fieldOf env (classOf env s) i ++
         " = " ++ asArg ind a (ex env (argIndent ind a) a)
+    | .exceptionNew name => name ++ "()"
+    | .spawn body => "spawn { =>\n" ++ ind2 ++ ex env ind2 body ++ nl ++ ind ++ "}"
+    | .get future => paren (asArg ind future (ex env (argIndent ind future) future)) ++ ".get()"
+    | .throwE operand => "throw " ++ asArg ind operand (ex env (argIndent ind operand) operand)
+    | .tryE body hs cleanup => "try {\n" ++ ind2 ++ ex env ind2 body ++ nl ++ ind ++ "}" ++
+        excatches env ind hs ++ excleanup env ind cleanup
     | .pop _ _ | .stackLoad _ | .stackAssign _ _ | .stackFieldStore _ _ _ => unsupported "stack form"
 termination_by sizeOf e
 
@@ -191,7 +202,7 @@ def exv (env : Env) (ind : String) (v : Val) : String :=
   | .recE f x body => match findBody env body with
     | some k => k.name
     | none => match f with
-      | none => "{ " ++ binderName x ++ " => " ++ ex env ind body ++ " }"
+      | none => "{ " ++ (if env.checked && x.isNone then "" else binderName x) ++ " => " ++ ex env ind body ++ " }"
       | some _ => unsupported "recursive closure"
   | .struct vs =>
     let args := exvs env ind vs
@@ -225,6 +236,28 @@ def exItems (env : Env) (ind : String) (es : List Expr) : List (Bool × String) 
   | [] => []
   | e :: es => (isUnit e, asArg ind e (ex env (argIndent ind e) e)) :: exItems env ind es
 termination_by sizeOf es
+
+def excatches (env : Env) (ind : String) (hs : List Catch) : String :=
+  match hs with
+  | [] => ""
+  | .handler ts binder body :: hs =>
+    let pattern := if ts.isEmpty && binder.isNone then "_"
+      else binderName binder ++ ": " ++ (if ts.isEmpty then "Exception" else String.intercalate " | " ts)
+    let localEnv := match binder with
+      | none => env
+      | some x => {env with
+          aliases := env.aliases.filter (fun p => p.1 != x)
+          pack := env.pack.filter (fun p => p.1 != x)
+          this := if env.this == some x then none else env.this}
+    " catch (" ++ pattern ++ ") {\n" ++ ind ++ "    " ++ ex localEnv (ind ++ "    ") body ++
+      nl ++ ind ++ "}" ++ excatches env ind hs
+termination_by sizeOf hs
+
+def excleanup (env : Env) (ind : String) (cleanup : Option Expr) : String :=
+  match cleanup with
+  | none => ""
+  | some body => " finally {\n" ++ ind ++ "    " ++ ex env (ind ++ "    ") body ++ nl ++ ind ++ "}"
+termination_by sizeOf cleanup
 end
 
 def fnParts (k : Fn) : Option String × List String × Expr :=
@@ -276,10 +309,11 @@ def prelude : String :=
   "foreign func free(ptr: CPointer<Unit>): Unit\n"
 
 def printProgUsing (strictAnd : Bool) (rules : CopyRules) (p : Prog) : String :=
-  let env : Env := {cls := p.classes, sty := p.structs, fns := p.fns, copyRules := rules, strictAnd := strictAnd, nativeOptions := p.nativeOptions}
+  let env : Env := {cls := p.classes, sty := p.structs, fns := p.fns, copyRules := rules, strictAnd := strictAnd, checked := strictAnd, nativeOptions := p.nativeOptions, exceptionTypes := p.exceptionTypes}
   prelude ++
   (if p.fns.any (fun k => bulkCopyMethod rules k.body) then
     "foreign func memmove(dst: CPointer<Unit>, src: CPointer<Unit>, size: UIntNative): CPointer<Unit>\n" else "") ++
+  catAll (p.exceptionTypes.map (fun d => "\nopen class " ++ d.name ++ " <: " ++ d.parent ++ " {}\n")) ++
   catAll ((p.structs.filter (fun d => (assoc d.name p.nativeOptions).isNone)).map (fun d => nl ++ printDecl env "struct" d)) ++
   catAll (p.classes.map (fun d => nl ++ printDecl env "class" d)) ++
   catAll ((p.fns.filter (·.owner.isNone)).map (fun k => nl ++ printFn env "" k)) ++

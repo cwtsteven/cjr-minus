@@ -17,6 +17,7 @@ structure Fn where
   ret : String := "Unit"
   deriving Repr
 structure Prog where
+  exceptionTypes : List ExceptionDecl := []
   classes : List Decl := []
   structs : List Decl := []
   fns : List Fn := []
@@ -30,6 +31,7 @@ structure CopyRules where
   loop : Option Expr := none
   deriving Repr
 structure Env where
+  exceptionTypes : List ExceptionDecl := []
   cls : List Decl := []
   sty : List Decl := []
   fns : List Fn := []
@@ -37,8 +39,10 @@ structure Env where
   ty : List (String × String) := []
   pack : List (String × List String) := []
   aliases : List (String × String) := []
+  futureClasses : List (String × String) := []
   currentFn : Option (String × String) := none
   strictAnd : Bool := false
+  checked : Bool := false
   bulkCopy : Bool := false
   copyRules : CopyRules := {}
   nativeOptions : List (String × String) := []
@@ -75,7 +79,7 @@ def bulkCopyLoop (rules : CopyRules) (body : Expr) : Bool :=
 def keywords : List String :=
   ["this", "super", "init", "main", "func", "let", "var", "type", "in", "is", "as",
    "where", "match", "case", "class", "struct", "spawn", "true", "false", "if", "else",
-   "while", "for", "do", "return", "break", "continue"]
+   "while", "for", "do", "return", "break", "continue", "try", "catch", "finally", "throw"]
 def sanitize (x : String) : String :=
   if x == "this" then "self" else if keywords.contains x then x ++ "_" else x
 def binderName (b : Binder) : String := b.map sanitize |>.getD "_"
@@ -94,8 +98,20 @@ def varClass (env : Env) (x : String) : Option String := do
   let _ ← declByName (allDecls env) t
   return t
 
+def withFutureClass (env : Env) (x : String) (payload : Option String) : Env :=
+  {env with futureClasses := payload.toList.map (fun t => (x,t)) ++ env.futureClasses.filter (fun p => p.1 != x)}
+
+mutual
 def classOf (env : Env) : Expr → Option String
   | .var x => varClass env x
+  | .exceptionNew name => some name
+  | .get e => futureClass env e
+  | .seq _ e => classOf env e
+  | .letE binder init body =>
+    let env := match binder with
+      | none => env
+      | some x => withFutureClass (withTyOpt env x (classOf env init)) x (futureClass env init)
+    classOf env body
   | .new vs es => (declByArity env.cls (vs.length + es.length)).map Decl.name
   | .struct vs es => (declByArity env.sty (vs.length + es.length)).map Decl.name
   | .val (.struct vs) => (declByArity env.sty vs.length).map Decl.name
@@ -113,6 +129,20 @@ def classOf (env : Env) : Expr → Option String
       let _ ← declByName (allDecls env) ret
       return ret
   | _ => none
+termination_by structural e => e
+
+def futureClass (env : Env) : Expr → Option String
+  | .spawn body => classOf env body
+  | .var x => assoc x env.futureClasses
+  | .seq _ e => futureClass env e
+  | .letE binder init body =>
+    let env := match binder with
+      | none => env
+      | some x => withFutureClass (withTyOpt env x (classOf env init)) x (futureClass env init)
+    futureClass env body
+  | _ => none
+termination_by structural e => e
+end
 
 def immediatePack (env : Env) (x : String) (e : Expr) : Bool :=
   let call := match e with | .letE _ a _ => a | _ => e

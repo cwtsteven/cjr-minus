@@ -14,12 +14,24 @@ def demo : IO Unit := do
     | .timeout _ _ => throw (IO.userError s!"{name}: exhausted fuel")
 
 def printablePrograms : List (String × Cjr.Cangjie.Prog) :=
-  Cjr.Cangjie.Examples.programs ++ [("linked_list",Cjr.LinkedList.program),("list_iterator",Cjr.LinkedList.Iterator.program),("mergesort",Cjr.LinkedList.MergeSort.program)]
+  Cjr.Cangjie.Examples.programs ++ [("linked_list",Cjr.LinkedList.program),("list_iterator",Cjr.LinkedList.Iterator.program),("mergesort",Cjr.LinkedList.MergeSort.program)] ++
+  Cjr.Exceptions.Examples.programs.map (fun (name,body,_) => ("exception_" ++ name, Cjr.Exceptions.Examples.sourceProgram body))
+  ++ Cjr.Concurrent.Examples.programs.map (fun (name,body,_,_) => ("thread_" ++ name, Cjr.Concurrent.Examples.sourceProgram body))
 
 /-- Emit a complete named sample to stdout or a .cj file. -/
 def main (args : List String) : IO Unit := do
   match args with
   | [] => demo
+  | ["--exceptions"] =>
+    for (name, body, _) in Cjr.Exceptions.Examples.programs do
+      match Cjr.Exceptions.run 2000 body Cjr.Exceptions.Examples.initial with
+      | .done v _ => IO.println s!"{name}: {repr v}"
+      | result => throw (IO.userError s!"{name}: {repr result}")
+  | ["--threads"] =>
+    for (name, body, _, _) in Cjr.Concurrent.Examples.programs do
+      match Cjr.Concurrent.run 10000 body Cjr.Exceptions.Examples.initial with
+      | .done v _ => IO.println s!"{name}: {repr v}"
+      | result => throw (IO.userError s!"{name}: {repr result}")
   | ["--list"] =>
     for (name, _) in printablePrograms do IO.println name
   | "--emit" :: name :: rest =>
@@ -32,4 +44,4 @@ def main (args : List String) : IO Unit := do
     | [] => IO.print source
     | [path] => IO.FS.writeFile path source
     | _ => throw (IO.userError "Usage: cjr --emit NAME [OUTPUT.cj]")
-  | _ => throw (IO.userError "Usage: cjr [--list | --emit NAME [OUTPUT.cj]]")
+  | _ => throw (IO.userError "Usage: cjr [--exceptions | --threads | --list | --emit NAME [OUTPUT.cj]]")

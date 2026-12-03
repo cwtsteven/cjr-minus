@@ -1,0 +1,134 @@
+{
+  "compiler": "Cangjie Compiler: 1.0.5 (cjnative)\nTarget: aarch64-apple-darwin",
+  "evidence": "Emitted program results checked against Lean acceptance expectations; not a compiler correctness proof",
+  "cases": [
+    {
+      "name": "catch_order",
+      "expected": 7,
+      "emitted_source_sha256": "d7ce91ce4535b6a4c1d50a602e27b63992fabc56ada8985de7b02d6786c8cb28",
+      "asserted_source_sha256": "1b3e662e1d833e45356fd0b287376b673de02c1df99a90a31a4ad6852b1b5b4e",
+      "compile_exit": 0,
+      "run_exit": 0
+    },
+    {
+      "name": "alternatives",
+      "expected": 11,
+      "emitted_source_sha256": "84c9e4f0c5cbe743bd150854c01f9c29c568f20009103bcf5c98fb8d673d4e85",
+      "asserted_source_sha256": "4c939df3f8cccb1baf1da00fc03c888ffae05b798df28b00e6c2a2f1a163c0fe",
+      "compile_exit": 0,
+      "run_exit": 0
+    },
+    {
+      "name": "wildcard",
+      "expected": 12,
+      "emitted_source_sha256": "4d23affd9e2fbe86452539803c929ee8314963cc6a3c552372bc5ad8509dab96",
+      "asserted_source_sha256": "0e80081a8f06941b5290fb21ae92a7a32bea3b5e8777a5a26d22ff247c254653",
+      "compile_exit": 0,
+      "run_exit": 0
+    },
+    {
+      "name": "finally_value",
+      "expected": 8,
+      "emitted_source_sha256": "03661355035fe240a42a679951db9bc705ae042b9068f018dd7ab04711c28b2c",
+      "asserted_source_sha256": "53fd5bd762d514444bcd1937f1179b9367cea83a64a9b0f82b0a009b6f1d7544",
+      "compile_exit": 0,
+      "run_exit": 0
+    },
+    {
+      "name": "finally_throw",
+      "expected": 1,
+      "emitted_source_sha256": "6491c64e427d99a31b1fe2354e65d5415de3ace0c84abdc7125c60a19c78dcf8",
+      "asserted_source_sha256": "61abc78fa2b116fa3ca58eda4dd62eceb1635fe353e4cb18bd8a120d70ee7fca",
+      "compile_exit": 0,
+      "run_exit": 0
+    },
+    {
+      "name": "finally_overrides_value",
+      "expected": 1,
+      "emitted_source_sha256": "0a7946852da20d2499ad03702931d6b1d9f7e9775793a0f1b5568c166b2284ce",
+      "asserted_source_sha256": "34eb0b2ccd393fde3897e6aed5ae8694cd505f5e13fc4e94df6f04f6c9917beb",
+      "compile_exit": 0,
+      "run_exit": 0
+    },
+    {
+      "name": "sibling_catch",
+      "expected": 11,
+      "emitted_source_sha256": "b87e21c3bc43e985016d5a2788a906b0b1fd6b0c381b3e4ab9988f53a4993443",
+      "asserted_source_sha256": "5382297e0c270a9824cae95408666d6deb15a7f1d05bf5ee094dd576f27c87a3",
+      "compile_exit": 0,
+      "run_exit": 0
+    },
+    {
+      "name": "rethrow",
+      "expected": 1,
+      "emitted_source_sha256": "c8a9e9f424bcf3aeecb02b5ae27af59028fc9d6231a6b0f4a6153bd6aff7db70",
+      "asserted_source_sha256": "c89a9787fb52e31d86dbd8500ff78f7c62705b0e8034c55e4bd21292d929afea",
+      "compile_exit": 0,
+      "run_exit": 0
+    },
+    {
+      "name": "nested_cleanup",
+      "expected": 123,
+      "emitted_source_sha256": "0e20112a61265cb4328a70b84908a0052c016847d61d9cdc6b5499ac9eeb58f6",
+      "asserted_source_sha256": "b869b591e680129e9ed15dd948c37ea80330c71a29b90a155c4e2de32624b7f7",
+      "compile_exit": 0,
+      "run_exit": 0
+    },
+    {
+      "name": "throw_operand",
+      "expected": 1,
+      "emitted_source_sha256": "b42bc2ed23b766178e023d48fec75d551153fd854da2a66ccf36b1ba064574c7",
+      "asserted_source_sha256": "c12aefa9978efce1c0313b277b92ae0b569f4d53181338c41ea7dc77583cbac0",
+      "compile_exit": 0,
+      "run_exit": 0
+    },
+    {
+      "name": "function_throw",
+      "expected": 1,
+      "emitted_source_sha256": "79c1e6edb50c43877d84eadbb41a5be4696801aba1202bba224c58d1463b00c9",
+      "asserted_source_sha256": "22eb945f0de338eaa68d654b161d25e98f7929eb63b12278c28b2ede25607d52",
+      "compile_exit": 0,
+      "run_exit": 0
+    },
+    {
+      "name": "local_cleanup",
+      "expected": 7,
+      "emitted_source_sha256": "f6fc018541be575d98d17e3e5e55861d8588b36170ddd2d7a39d287a304e07b3",
+      "asserted_source_sha256": "fe31c1da489497ed49db765e2fd71a34b25db4bb5303f9266dba0a5a6b77a193",
+      "compile_exit": 0,
+      "run_exit": 0
+    },
+    {
+      "name": "handler_shadow",
+      "expected": 15,
+      "emitted_source_sha256": "725e38ac0aed55de787242ef13d12ad8d236b1e902de9ffe9b0cfd6a6700db15",
+      "asserted_source_sha256": "c8df1e965128f48f368ab8b3098138a89c1bf963db9fd0583e20efbbc152372f",
+      "compile_exit": 0,
+      "run_exit": 0
+    },
+    {
+      "name": "finally_skips_catch",
+      "expected": 1,
+      "emitted_source_sha256": "0ce94532b1d6c68de2432a698bb56a678af447d75fd92967f70f274b89f4dead",
+      "asserted_source_sha256": "5afb2e97ba36f70670e628b3b223ef34127e5397ed7285f7037cddbcba7b1da4",
+      "compile_exit": 0,
+      "run_exit": 0
+    },
+    {
+      "name": "strict_and",
+      "expected": 1,
+      "emitted_source_sha256": "27fe807d50175d28b8d6ffc95e9357ac3591accacb9b45d35edb13720fc0a42e",
+      "asserted_source_sha256": "c9833e276193b65798c8b73c6ecc5b571134a73c5ebf109c84b8cd6a1400ba3d",
+      "compile_exit": 0,
+      "run_exit": 0
+    },
+    {
+      "name": "closure_catch",
+      "expected": 13,
+      "emitted_source_sha256": "1d40bc2d1ecf7b749204ac3ddb8a9fb22392fd2204f77c3dedfb0e6c476b3466",
+      "asserted_source_sha256": "31bd0eec1d70814a84c735a41fa8f12001686bf68fc9bc2cbb713ba9b07028c3",
+      "compile_exit": 0,
+      "run_exit": 0
+    }
+  ]
+}

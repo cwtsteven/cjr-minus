@@ -1,0 +1,177 @@
+{
+  "compiler": "Cangjie Compiler: 1.0.5 (cjnative)\nTarget: aarch64-apple-darwin",
+  "evidence": "Native outcomes and capture diagnostics; not exhaustive schedules or a normative memory-model proof",
+  "cases": [
+    {
+      "name": "spawn_get",
+      "outcome": "done",
+      "expected": 42,
+      "run_exit": 0,
+      "diagnostics": 0,
+      "emitted_source_sha256": "832aeedcb6be4e98695dcf18c4fdaa4e7339e1b2c3ff75261c6542b64aa538a8",
+      "asserted_source_sha256": "2f107080cae89024403958644fee6dbb923c200329642592196489c9448eb2fb"
+    },
+    {
+      "name": "repeat_get",
+      "outcome": "done",
+      "expected": 84,
+      "run_exit": 0,
+      "diagnostics": 0,
+      "emitted_source_sha256": "25732b1bb83588faa0d2900e58d4fcf71ee2a48cc29516450f55ac766421ca90",
+      "asserted_source_sha256": "e341b99afa5ca26bba5a5e49b05c6f78464174f342252aff185a9d13ba693050"
+    },
+    {
+      "name": "nested_spawn",
+      "outcome": "done",
+      "expected": 42,
+      "run_exit": 0,
+      "diagnostics": 0,
+      "emitted_source_sha256": "7e3fb50061832dd00993730b2b8a1701287a416276d324a706bf7784c7831e6c",
+      "asserted_source_sha256": "1524c22fe6ce09725cf6b188f50e1167e18cba148793d7f034ae63dda9413e49"
+    },
+    {
+      "name": "multiple_waiters",
+      "outcome": "done",
+      "expected": 42,
+      "run_exit": 0,
+      "diagnostics": 0,
+      "emitted_source_sha256": "d3c3c5d238bef8810cfbec4e9d9d862385c897a9451e7651410cc4bbf63bb7d8",
+      "asserted_source_sha256": "7888a57d58b27ddf09b8fab71d4c4ef0b97c71add97e1915bc0bda687e70ab74"
+    },
+    {
+      "name": "independent_threads",
+      "outcome": "done",
+      "expected": 42,
+      "run_exit": 0,
+      "diagnostics": 0,
+      "emitted_source_sha256": "33ba50744db9bfc3d1583a046c0b0668139332c161e8bb1e87d3b7e20d6e73da",
+      "asserted_source_sha256": "e180a45b43cc9681b9fb398162ee68c2c75df8de00743cc77b50a87b6e50f0e9"
+    },
+    {
+      "name": "failed_repeat",
+      "outcome": "done",
+      "expected": 2,
+      "run_exit": 0,
+      "diagnostics": 1,
+      "emitted_source_sha256": "b6795008e4c8744b0a58e8973fd196808732f336392a3ec38da1acd3d4b612a5",
+      "asserted_source_sha256": "533bc2c25f15a28efa5dbfd9ea754f0f2a7332f622e7c382beaecbe8181adadd"
+    },
+    {
+      "name": "failed_finally",
+      "outcome": "done",
+      "expected": 1,
+      "run_exit": 0,
+      "diagnostics": 1,
+      "emitted_source_sha256": "3b1055bdf52558fe3e8f19517d3d0a422f68c8ff0c9fb07b3d29eb4467d4bad4",
+      "asserted_source_sha256": "255f6218c468f3f14649e9c1f00b1825a51cd8fa164d2602b9795fe035e9d6df"
+    },
+    {
+      "name": "private_stacks",
+      "outcome": "done",
+      "expected": 14,
+      "run_exit": 0,
+      "diagnostics": 0,
+      "emitted_source_sha256": "2b75cbf9c763e57a8424068b1c8f1a31c1686b4380084714b8c8a4069cca6111",
+      "asserted_source_sha256": "1ad24109b855bd075a5b7a8cf74c5f4dd837a2868ef00fc733c858b3f9e69375"
+    },
+    {
+      "name": "immutable_snapshot",
+      "outcome": "done",
+      "expected": 7,
+      "run_exit": 0,
+      "diagnostics": 0,
+      "emitted_source_sha256": "dd845f4e9156257029e4b6ae3f42a0f539347ad17fcbee40ba22ab7601b2924d",
+      "asserted_source_sha256": "b058ae2c003b74d4390ecf10befef4d7e1a4618b2c59831b559beebe456fd919"
+    },
+    {
+      "name": "immutable_closure",
+      "outcome": "done",
+      "expected": 42,
+      "run_exit": 0,
+      "diagnostics": 0,
+      "emitted_source_sha256": "aefd7c7b0ddfc28e521a477df870e13cc00c47134254e4c272a360cadd901e78",
+      "asserted_source_sha256": "06ede6a8df1b17b5996b551c6dfcbefe05f4c27ce951cce73373626fe32abaac"
+    },
+    {
+      "name": "returned_closure",
+      "outcome": "done",
+      "expected": 42,
+      "run_exit": 0,
+      "diagnostics": 0,
+      "emitted_source_sha256": "f6e95bf8fd15a2993815b2deab38386c38beed6dd871c8906fdda52fd060b6cc",
+      "asserted_source_sha256": "f98a7c03e2d2b6cd7f5fcff28a4a25f8c1436d734a83727d019e5caf019722ce"
+    },
+    {
+      "name": "returned_object",
+      "outcome": "done",
+      "expected": 42,
+      "run_exit": 0,
+      "diagnostics": 0,
+      "emitted_source_sha256": "920723aaaa87db43e142774d1fe7efbec60941ecda18ac84468d9d71d9d2a081",
+      "asserted_source_sha256": "f4ca615093d50307acfa53436a68395a81719b9eef7dfc9719b08f12d59da543"
+    },
+    {
+      "name": "get_operand_effect",
+      "outcome": "done",
+      "expected": 43,
+      "run_exit": 0,
+      "diagnostics": 0,
+      "emitted_source_sha256": "7df060d79107a7e6ea5c2627f59cd07847ffab26277d915c93221ffa10dfa743",
+      "asserted_source_sha256": "5c4150a61b58d8f75ba9ae8c9d8f44365dceaf8eb639cd2da3e57dc5afbc55fd"
+    },
+    {
+      "name": "get_operand_throw",
+      "outcome": "done",
+      "expected": 7,
+      "run_exit": 0,
+      "diagnostics": 0,
+      "emitted_source_sha256": "416226822f82e2982bd01ea8eb2eecb1ccbfe8b2fcec1bc6264ddb8f213690fc",
+      "asserted_source_sha256": "278dbabaaba0ad3994faddf540c6be7eaa55657a0f094f2e19e11bb006958289"
+    },
+    {
+      "name": "main_exit",
+      "outcome": "done",
+      "expected": 7,
+      "run_exit": 0,
+      "diagnostics": 0,
+      "emitted_source_sha256": "0c374268e9638f78401428409ba791dc9b82b3dc02273980233d79615e120f5f",
+      "asserted_source_sha256": "74dde0bb7c4b697a6930fcb025aaf71195e2b99eed9ca713624ba07f73e0d3cc"
+    },
+    {
+      "name": "distinct_futures",
+      "outcome": "done",
+      "expected": 42,
+      "run_exit": 0,
+      "diagnostics": 0,
+      "emitted_source_sha256": "877e2517cfda0bd0202a449e4b203a6fcfb0cbada8ccad1fcbe5bba50a23d359",
+      "asserted_source_sha256": "474e89ea6f839d711d6485fe37f9890bb72fc1da14948b884732fb400504cd6f"
+    },
+    {
+      "name": "main_raised",
+      "outcome": "raised",
+      "expected": null,
+      "run_exit": 1,
+      "diagnostics": 1,
+      "emitted_source_sha256": "2f54cc9cec118ae02cd742753d32afcccbf1001d36a77987a495f16e447b68a4",
+      "asserted_source_sha256": "2f54cc9cec118ae02cd742753d32afcccbf1001d36a77987a495f16e447b68a4"
+    },
+    {
+      "name": "reject_capture",
+      "outcome": "capture_rejected",
+      "compile_exit": 1,
+      "source_sha256": "9b02a610a9a02186c6484ab48aaf95e25e432b7462472e5f9ce3abf2807f270f"
+    },
+    {
+      "name": "reject_transitive",
+      "outcome": "capture_rejected",
+      "compile_exit": 1,
+      "source_sha256": "da9962fd3c5d60853d346af7adfcdefb623e408fdac3d1708ee175d525c14e45"
+    },
+    {
+      "name": "reject_nested",
+      "outcome": "capture_rejected",
+      "compile_exit": 1,
+      "source_sha256": "e1bd87d46239ed42b8656a8a8ebcf01ab6ea1c001df0a8a689c7bda0a448d70e"
+    }
+  ]
+}

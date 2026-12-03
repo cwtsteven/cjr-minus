@@ -31,6 +31,7 @@ inductive CtxItem where
   | fieldLoadCtx (i : Nat)
   | fieldStoreL (i : Nat) (rhs : Expr)
   | fieldStoreR (v : Val) (i : Nat)
+  | getCtx
   deriving Repr
 
 def fillItem (k : CtxItem) (e : Expr) : Expr :=
@@ -64,6 +65,7 @@ def fillItem (k : CtxItem) (e : Expr) : Expr :=
   | .fieldLoadCtx i => .fieldLoad e i
   | .fieldStoreL i rhs => .fieldStore e i rhs
   | .fieldStoreR v i => .fieldStore (.val v) i e
+  | .getCtx => .get e
 
 /-- Frames are stored outermost first. -/
 def fill : List CtxItem → Expr → Expr
@@ -77,6 +79,9 @@ def descend (k : CtxItem) (d : List CtxItem × Expr) : List CtxItem × Expr :=
 next position is consumed by a head rule, rather than descending into it. -/
 def decompose (e : Expr) : List CtxItem × Expr :=
   match e with
+  | .get a => match a with
+    | .val _ => ([], e)
+    | _ => descend .getCtx (decompose a)
   | .letE x a b => match a with
     | .val _ => ([], e)
     | _ => descend (.letCtx x b) (decompose a)

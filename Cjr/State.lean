@@ -25,6 +25,9 @@ structure State where
   blocks : FMap RawId Nat := []
   obj : FMap (ObjId × Nat) Val := []
   next : Int := 0
+  exceptionTypes : List ExceptionDecl := []
+  exceptions : FMap ExceptionId String := []
+  nextException : Nat := 0
   deriving Repr
 
 def stateInit : State := {}

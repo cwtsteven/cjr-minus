@@ -1,0 +1,18 @@
+{
+  "repository": "https://gitcode.com/Cangjie/cangjie_compiler.git",
+  "tag": "v1.0.5",
+  "commit": "dc1f7a85715ffaa0142b250a8f0c1b4e5f0dab52",
+  "evidence": "Compiler-authoritative lowering evidence for finally/throw; not a compiler correctness proof",
+  "files": [
+    {
+      "path": "src/CHIR/AST2CHIR/TranslateASTNode/TranslateTryExpr.cpp",
+      "sha256": "0d0dbb465eb23a9ccaffe7295dbc89e25d36c34605124881f5f9c9d077eef520",
+      "checkout_matches_tag": true
+    },
+    {
+      "path": "src/CHIR/AST2CHIR/TranslateASTNode/TranslateThrowExpr.cpp",
+      "sha256": "e871b8a63227fcd9f8d2ac8b8bb09a2e95244fdadae293263218e8f440bbeb4d",
+      "checkout_matches_tag": true
+    }
+  ]
+}

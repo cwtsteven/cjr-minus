@@ -1,0 +1,33 @@
+{
+  "repository": "https://gitcode.com/Cangjie/cangjie_runtime.git",
+  "tag": "v1.0.5",
+  "commit": "7cfb8a627ccbc5a7dacee022ada06d074375aaf2",
+  "evidence": "Implementation source at the tag, not a normative specification or a binary reproducibility claim",
+  "files": [
+    {
+      "path": "stdlib/libs/std/core/future.cj",
+      "sha256": "8d12f49ed36f3a95046c48bc51d20bc0dbd94818a73d4835fc418c9c41a43ea0",
+      "checkout_matches_tag": true
+    },
+    {
+      "path": "stdlib/libs/std/core/thread_common.cj",
+      "sha256": "626d5c4e41748e8a531c309f0304f9b67ab484dd6f315265a1d8f433f3aefad8",
+      "checkout_matches_tag": true
+    },
+    {
+      "path": "stdlib/libs/std/sync/mutex_cjnative.cj",
+      "sha256": "5e61baf29c60b3b85c9d740d690f1f1d1dba41941accd3a236874f3b5d6bd467",
+      "checkout_matches_tag": true
+    },
+    {
+      "path": "runtime/src/Sync/Sync.cpp",
+      "sha256": "47623bb032bea941fdc97235c7dd933256a810d986e17244fcb6fdaa2758d1e8",
+      "checkout_matches_tag": true
+    },
+    {
+      "path": "runtime/src/Sync/Sync.h",
+      "sha256": "e3cd00d78cdcbf225cd3f2c0769c262e536e9cd32418a28c82bd6f1571991ab4",
+      "checkout_matches_tag": true
+    }
+  ]
+}

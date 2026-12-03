@@ -96,3 +96,40 @@ import Cjr
 #print axioms Cjr.LinkedList.MergeSort.theta_n_log2
 #print axioms Cjr.LinkedList.MergeSort.execution_theta
 #print axioms Cjr.LinkedList.MergeSort.budget_suffices
+
+-- Sequential exceptions: independent machine rules, cleanup, and core embedding.
+#print axioms Cjr.Exceptions.select_first
+#print axioms Cjr.Exceptions.select_skip
+#print axioms Cjr.Exceptions.step_sound
+#print axioms Cjr.Exceptions.runConfig_done
+#print axioms Cjr.Exceptions.runConfig_raised
+#print axioms Cjr.Exceptions.legacy_step_simulates
+#print axioms Cjr.Exceptions.unwind_pop
+#print axioms Cjr.Exceptions.unwound_slot_absent
+#print axioms Cjr.Exceptions.finally_preserves_pending
+#print axioms Cjr.Exceptions.finally_replaces_pending
+#print axioms Cjr.Exceptions.selected_handler_skips_siblings
+#print axioms Cjr.Exceptions.run_done
+#print axioms Cjr.Exceptions.run_raised
+#print axioms Cjr.Exceptions.step_functional
+
+-- Threads and futures: independent global rules, blocking, publication and exit.
+#print axioms Cjr.Concurrent.advance_sound
+#print axioms Cjr.Concurrent.step_sound
+#print axioms Cjr.Concurrent.main_exit
+#print axioms Cjr.Concurrent.no_step_after_main_exit
+#print axioms Cjr.Concurrent.spawn_child_stack_empty
+#print axioms Cjr.Concurrent.spawn_future_pending
+#print axioms Cjr.Concurrent.observe_preserves_future_table
+#print axioms Cjr.Concurrent.block_preserves_continuation
+#print axioms Cjr.Concurrent.observe_same_exception
+#print axioms Cjr.Concurrent.local_keeps_other_stack
+#print axioms Cjr.Concurrent.completed_future_stable
+#print axioms Cjr.Concurrent.completed_future_stable_steps
+#print axioms Cjr.Concurrent.runWorld_done
+#print axioms Cjr.Concurrent.runWorld_raised
+#print axioms Cjr.Concurrent.runWith_done
+#print axioms Cjr.Concurrent.runWith_raised
+#print axioms Cjr.Concurrent.sequential_step_lifts
+#print axioms Cjr.Concurrent.next_thread_monotone
+#print axioms Cjr.Concurrent.spawn_requires_safe_body

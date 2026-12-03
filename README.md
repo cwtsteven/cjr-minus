@@ -27,13 +27,15 @@ prints five sample executions. `scripts/check.sh` also reports theorem axioms.
 
 ## Implementation
 
-- `Cjr/Syntax.lean`: all 26 expression forms, mutually defined values, intended
-  monomorphic types, all 10 binary operators, and both substitutions. The
+- `Cjr/Syntax.lean`: 26 upstream expression forms plus exception construction,
+  throw, try, spawn and get, mutually defined values, intended monomorphic types, 11 binary
+  operators, and both substitutions. The
   substitutions recurse through closures and aggregate values, respect
   shadowing, and distinguish immutable bindings from mutable stack slots.
 - `Cjr/State.lean`: finite maps built from association lists, distinct stack/raw/
-  object identifiers, the four maps and shared integer allocation counter,
-  block and field initialization, freeing, and the six `StateWF` clauses.
+  object identifiers, the four original maps and shared allocation counter,
+  an exception heap and counter, block and field initialization, freeing, and
+  the six original-heap `StateWF` clauses.
 - `Cjr/HeadStep.lean`: all 25 upstream head rules, with the upstream rule names
   next to their Lean counterparts. `baseStep` is executable; `BaseStep` is its
   relational graph.
@@ -49,6 +51,11 @@ prints five sample executions. `scripts/check.sh` also reports theorem axioms.
   semantic derivation for factorial of five.
 - `Cjr/Cangjie/`: the Cangjie printer, layouts/signatures, placeholder-pointer
   restoration, checked emission, and example programs.
+- `Cjr/Exceptions/`: nominal exceptions, an executable machine with explicit
+  cleanup frames, independent operational rules, soundness/cleanup proofs,
+  ordinary-step embedding, and checked-emission examples.
+- `Cjr/Concurrent/`: private thread stacks, shared heaps, spawn/future rules,
+  blocked waits, scheduling, capture validation, main exit, and publication proofs.
 - `upstream.json`: source commit and SHA-256, rule correspondence, and printer
   source and golden-output fingerprints.
 
@@ -56,6 +63,9 @@ Use `import Cjr` to load the complete development. Definitions are in namespace
 `Cjr`; sample programs are in `Cjr.Examples`. `Main.lean` demonstrates execution.
 
 ## Semantic details preserved
+
+The original `Cjr.step` and `Cjr.run` retain the following semantics. The exception
+and concurrent machines extend this interface in their own namespaces.
 
 Immutable `let` substitutes values. Mutable `var` allocates a stack slot,
 rewrites reads and assignments to slot operations, and deletes the slot when
@@ -81,6 +91,22 @@ integer payload; upstream defines no floating arithmetic rules. Equality is
 only defined on integers. Null has no dereference rule. `while` unfolds into
 `if` and sequencing. No rule produces observations or spawned threads, so
 those uniformly empty upstream arguments are omitted.
+
+## Cangjie concurrency extension
+
+The accepted extension targets Cangjie 1.0.5. Sequential exceptions, cleanup,
+threads and futures are implemented. Reentrant mutexes and race diagnostics
+follow in later stages. See the [thread interface and proofs](docs/conformance/threads-and-futures.md),
+the [exception interface and proofs](docs/conformance/sequential-exceptions.md),
+and the [versioned conformance contract](docs/conformance/cangjie-1.0.5.md).
+Run `lake exe cjr --exceptions` for demonstrations. `lake exe test-exceptions`
+checks the Lean examples and emits sixteen programs; `python3 tests/native_exceptions.py`
+compares their results with native Cangjie 1.0.5. The eleven stage-1 native probes
+remain available through `python3 tests/native_conformance.py`.
+Run `lake exe cjr --threads` for thread demonstrations. `lake exe test-threads`
+checks sixteen programs under two schedulers and emits the native cases;
+`python3 tests/native_threads.py` checks seventeen native outcomes and three
+capture rejections. The current runner does not yet diagnose data races.
 
 ## Verification scope
 

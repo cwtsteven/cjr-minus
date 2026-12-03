@@ -32,3 +32,11 @@ root = "TestMergeSortCost"
 [[lean_exe]]
 name = "estimate-mergesort"
 root = "EstimateMergeSort"
+
+[[lean_exe]]
+name = "test-exceptions"
+root = "TestExceptions"
+
+[[lean_exe]]
+name = "test-threads"
+root = "TestThreads"
