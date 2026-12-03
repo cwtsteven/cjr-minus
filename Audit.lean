@@ -144,3 +144,13 @@ import Cjr
 #print axioms Cjr.Concurrent.other_thread_preserves_lock
 #print axioms Cjr.Concurrent.synchronized_registers_one_unlock
 #print axioms Cjr.Concurrent.synchronized_cleanup
+
+-- Stage 5 reference graph, witness correctness, and terminal prefix.
+#print axioms Cjr.Concurrent.Race.reaches_correct
+#print axioms Cjr.Concurrent.Race.detect_correct
+#print axioms Cjr.Concurrent.Race.detect_witness
+#print axioms Cjr.Concurrent.Race.HB.include_failed
+#print axioms Cjr.Concurrent.verdict_race_iff
+#print axioms Cjr.Concurrent.verdict_unresolved_iff
+#print axioms Cjr.Concurrent.checkedStep_sound
+#print axioms Cjr.Concurrent.runTrace_stops_before_error

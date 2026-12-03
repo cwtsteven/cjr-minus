@@ -96,7 +96,7 @@ those uniformly empty upstream arguments are omitted.
 
 The accepted extension targets Cangjie 1.0.5. Sequential exceptions, cleanup,
 threads, futures and reentrant mutexes are implemented. Synchronized blocks
-release their acquisition on return or throw. Race diagnostics are planned for stage 5. See the [thread interface and proofs](docs/conformance/threads-and-futures.md),
+release their acquisition on return or throw. The runner checks each scheduling prefix for data races. See the [thread interface and proofs](docs/conformance/threads-and-futures.md),
 the [exception interface and proofs](docs/conformance/sequential-exceptions.md),
 and the [versioned conformance contract](docs/conformance/cangjie-1.0.5.md).
 Run `lake exe cjr --exceptions` for demonstrations. `lake exe test-exceptions`
@@ -106,7 +106,8 @@ remain available through `python3 tests/native_conformance.py`.
 Run `lake exe cjr --threads` for thread demonstrations. `lake exe test-threads`
 checks twenty-two programs under two schedulers and emits the native cases;
 `python3 tests/native_threads.py` checks twenty-three native outcomes and three
-capture rejections. The current runner does not yet diagnose data races.
+capture rejections. Run `lake exe cjr --races` for a diagnostic showing both conflicting accesses,
+and `lake exe test-races` for the [stage 5 checks and failed-get ordering policy](docs/conformance/race-detection.md).
 
 ## Verification scope
 

@@ -27,6 +27,13 @@ def main (args : List String) : IO Unit := do
       match Cjr.Exceptions.run 2000 body Cjr.Exceptions.Examples.initial with
       | .done v _ => IO.println s!"{name}: {repr v}"
       | result => throw (IO.userError s!"{name}: {repr result}")
+  | ["--races"] =>
+    match Cjr.Concurrent.run 1000 Cjr.Concurrent.Examples.racingWrites with
+    | .diagnostic (.raceError err) _ =>
+      IO.println s!"RaceError on {repr err.second.cell}"
+      IO.println s!"event {err.prior.id}, thread {err.prior.thread.id}, {repr err.first.kind}"
+      IO.println s!"event {err.attempted.id}, thread {err.attempted.thread.id}, {repr err.second.kind}"
+    | result => throw (IO.userError s!"Unexpected race example result: {repr result}")
   | ["--threads"] =>
     for (name, body, _, _) in (Cjr.Concurrent.Examples.programs ++ Cjr.Concurrent.Examples.mutexPrograms) do
       match Cjr.Concurrent.run 10000 body Cjr.Exceptions.Examples.initial with
@@ -44,4 +51,4 @@ def main (args : List String) : IO Unit := do
     | [] => IO.print source
     | [path] => IO.FS.writeFile path source
     | _ => throw (IO.userError "Usage: cjr --emit NAME [OUTPUT.cj]")
-  | _ => throw (IO.userError "Usage: cjr [--exceptions | --threads | --list | --emit NAME [OUTPUT.cj]]")
+  | _ => throw (IO.userError "Usage: cjr [--exceptions | --threads | --races | --list | --emit NAME [OUTPUT.cj]]")

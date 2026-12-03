@@ -97,6 +97,11 @@ def mutexPrograms : List (String × Expr × Int × Nat) :=
    ("mutex_distinct", distinctMutexes, 42, 0), ("mutex_nonowner", nonownerUnlock, 42, 0),
    ("mutex_failed_child", failedGuard, 1, 1), ("mutex_cleanup_failure", failedCleanup, 42, 0)]
 
+/-- Intentionally unordered writes, for the Lean diagnostic only. -/
+def racingWrites : Expr := .letE (some "box") (.new [] [int 0])
+  (bindFuture "a" (.fieldStore (.var "box") 0 (int 1))
+    (bindFuture "b" (.fieldStore (.var "box") 0 (int 2)) (.seq (getVar "a") (getVar "b"))))
+
 def programs : List (String × Expr × Int × Nat) :=
   [("spawn_get", basic, 42, 0), ("repeat_get", repeated, 84, 0), ("nested_spawn", nested, 42, 0),
    ("multiple_waiters", multipleWaiters, 42, 0), ("independent_threads", independent, 42, 0),

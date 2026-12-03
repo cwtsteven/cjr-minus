@@ -1,6 +1,6 @@
 import Cjr.Exceptions.Properties
 import Cjr.Concurrent.Captures
-import Cjr.Concurrent.Mutex
+import Cjr.Concurrent.Memory
 
 namespace Cjr.Concurrent
 open Exceptions (Control Completion Frame)
@@ -197,9 +197,6 @@ inductive Steps : World → World → Prop where
   | refl : Steps w w
   | cons : Step w w' → Steps w' w'' → Steps w w''
 
-def enabled (w : World) : List ThreadId :=
-  (w.threads.map Prod.fst).filter (fun tid => (step tid w).isSome)
-
 def blockedOnly (w : World) : Bool :=
   w.threads.all (fun (_,t) => match t.status with
     | .running => false
@@ -225,23 +222,106 @@ def roundRobin (previous : ThreadId) (choices : List ThreadId) : ThreadId :=
 def mainFirst (_ : ThreadId) (choices : List ThreadId) : ThreadId :=
   smallest choices
 
+def observedAction (fid : FutureId) : Completion → Race.Action
+  | .returned _ => .observe fid
+  | .raised _ => .observeFailed fid
+
+/-- Called for a successful machine transition. Blocking, wake-to-retry and
+inner recursive lock operations contribute no cross-thread ordering. -/
+def eventFor (w : World) (tid : ThreadId) (t : Thread) (id : Nat) : Option Race.Event :=
+  let action := fun a => some ({id, thread := tid, action := a} : Race.Event)
+  let memory := fun (xs : List Race.Access) => if xs.isEmpty then none else
+    some ({id, thread := tid, action := .memory, accesses := xs} : Race.Event)
+  match t.status, t.control, t.frames with
+  | .waiting fid, _, _ | .running, .eval (.get (.val (.lit (.future fid)))), _ => do
+    let f ← w.futures.lookup fid
+    let result ← f.result
+    action (observedAction fid result)
+  | .running, .eval (.spawn _), _ => action (.spawn ⟨w.nextThread⟩)
+  | .running, .complete _, [] => action (.publish ⟨tid.id⟩)
+  | .running, .eval (.lockE (.val (.lit (.mutex mid))) _), _ =>
+    if w.mutexes.lookup mid = some .unlocked then action (.acquire mid) else none
+  | .running, .eval (.unlockE (.val (.lit (.mutex mid)))), _ =>
+    if w.mutexes.lookup mid = some (.held tid 0) then action (.release mid) else none
+  | .running, .complete (.raised _), .ordinary (.popCtx slot) :: _ =>
+    memory [⟨.stack tid slot none, .deallocate⟩]
+  | .running, .eval (.free (.val (.lit (.ptr p)))), _ =>
+    some ⟨id, tid, .freeRaw p, Race.rawCells p ((w.state.blocks.lookup ⟨p⟩).getD 0) .deallocate⟩
+  | .running, .eval e, _ => memory (Race.accesses tid w.state e)
+  | _, _, _ => none
+
+def invalidAccess (w : World) (tid : ThreadId) : Option (Loc × Race.Kind) := do
+  let t ← w.threads.lookup tid
+  let .running := t.status | none
+  let .eval e := t.control | none
+  Race.invalidRaw w.state e
+
+def enabled (w : World) : List ThreadId :=
+  if (mainResult w).isSome then [] else
+    (w.threads.map Prod.fst).filter (fun tid => (invalidAccess w tid).isSome || (step tid w).isSome)
+
+inductive Diagnostic where
+  | raceError (details : Race.Error)
+  | unresolvedOrdering (details : Race.Error)
+  | invalidMemory (thread : ThreadId) (address : Loc) (operation : Race.Kind)
+  deriving Repr
+
+/-- A conflict surviving both interpretations is definite. A conflict removed by
+the failed-get edge depends on the unresolved ordering rule. -/
+def verdict (history : List Race.Event) (e : Race.Event) : Option Diagnostic :=
+  match Race.detect false history e with
+  | none => none
+  | some uncertain =>
+    match Race.detect true history e with
+    | some definite => some (.raceError definite)
+    | none => some (.unresolvedOrdering uncertain)
+
+def invalidVerdict (history : List Race.Event) (tid : ThreadId) (p : Loc)
+    (kind : Race.Kind) : Diagnostic :=
+  let retired := history.find? fun e => match e.action with
+    | .freeRaw base => if kind = .deallocate then base == p else
+        e.accesses.any (fun a => decide (a.cell = .raw p))
+    | _ => false
+  match retired with
+  | none => .invalidMemory tid p kind
+  | some _ =>
+    let e : Race.Event := ⟨history.length, tid, .memory, [⟨.raw p, kind⟩]⟩
+    (verdict history e).getD (.invalidMemory tid p kind)
+
+/-- Checked transition of the concurrent machine; errors carry the pre-step world
+in the runner. Pure successor construction has no externally visible effects. -/
+def checkedStep (history : List Race.Event) (tid : ThreadId) (w : World) :
+    Option (Except Diagnostic (World × List Race.Event)) := do
+  if (mainResult w).isSome then none else
+    if let some (p, kind) := invalidAccess w tid then
+      some (.error (invalidVerdict history tid p kind))
+    else
+      let next ← step tid w
+      let t ← w.threads.lookup tid
+      match eventFor w tid t history.length with
+      | none => some (.ok (next, history))
+      | some e => match verdict history e with
+        | some err => some (.error err)
+        | none => some (.ok (next, e :: history))
+
 inductive RunResult where
   | done (value : Val) (world : World)
   | raised (exn : ExceptionId) (world : World)
   | deadlock (world : World)
   | stuck (world : World)
   | timeout (world : World)
+  | diagnostic (reason : Diagnostic) (world : World)
   | invalidSchedule (tid : ThreadId) (world : World)
   | invalidDeclarations
   | invalidCapture (errors : List String)
   deriving Repr
 
-def runWorld (scheduler : Scheduler) : Nat → ThreadId → World → RunResult
-  | 0, _, w => match mainResult w with
+def runTrace (scheduler : Scheduler) : Nat → ThreadId → World → List Race.Event → RunResult
+  | 0, _, w, _ => match mainResult w with
     | some (.returned v) => .done v w
     | some (.raised exn) => .raised exn w
     | none => .timeout w
-  | n+1, previous, w => match mainResult w with
+  | n+1, previous, w, history => match mainResult w with
     | some (.returned v) => .done v w
     | some (.raised exn) => .raised exn w
     | none => match enabled w with
@@ -249,10 +329,14 @@ def runWorld (scheduler : Scheduler) : Nat → ThreadId → World → RunResult
         | tid :: rest =>
           let chosen := scheduler previous (tid :: rest)
           if (tid :: rest).contains chosen then
-            match step chosen w with
-            | some w' => runWorld scheduler n chosen w'
+            match checkedStep history chosen w with
+            | some (.ok (next, trace)) => runTrace scheduler n chosen next trace
+            | some (.error err) => .diagnostic err w
             | none => .invalidSchedule chosen w
           else .invalidSchedule chosen w
+
+def runWorld (scheduler : Scheduler) (fuel : Nat) (previous : ThreadId) (w : World) : RunResult :=
+  runTrace scheduler fuel previous w []
 
 def runWith (scheduler : Scheduler) (fuel : Nat) (e : Expr) (s : State := stateInit) : RunResult :=
   if !Exceptions.validDeclarations s.exceptionTypes then .invalidDeclarations

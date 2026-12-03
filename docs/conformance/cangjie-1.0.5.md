@@ -5,7 +5,7 @@ implements the [sequential exception fragment](sequential-exceptions.md).
 Stage 3 implements [threads and futures](threads-and-futures.md), with private
 stacks, capture validation, blocking/repeatable get, exception propagation and
 main exit. Stage 4 implements reentrant mutexes and synchronized cleanup.
-Race diagnostics are scheduled for stage 5.
+Stage 5 implements [prefix race diagnostics](race-detection.md).
 
 The target is **Cangjie 1.0.5, cjnative**. The native observations below were made
 with `Cangjie Compiler: 1.0.5 (cjnative)`, target `aarch64-apple-darwin`, on
@@ -65,8 +65,7 @@ pages failed; their content is not inferred from the working overview pages.
 
 ## Rules and implementation correspondence
 
-Names below describe semantic roles. Exception, thread and future roles are now
-implemented; synchronization and race-detection roles remain planned.
+Names below describe semantic roles. Exceptions, threads, futures, synchronization and prefix race detection are implemented.
 Thread, future, mutex, and exception references need distinct fresh identities.
 Existing code locations are linked so later stages can implement each rule.
 
@@ -224,8 +223,7 @@ race probe is used to infer defined behavior from an undefined case.
 **Mapping:** memory events and ordering metadata around the global relation,
 with detector correctness against a separately defined race predicate. Atomics
 and detector bookkeeping do not create source-program synchronization edges.
-The exact 1.0.5 ordering contract is a stage-5 prerequisite, not a rule silently
-copied from 0.53.18.
+The detector bounds judgments that depend on failed-get ordering as described in G1.
 
 ### MM2 — Memory coverage and lifetime
 
@@ -240,8 +238,7 @@ allocation initialization, and fieldLoad/fieldStore/object initialization.
 By-value struct operations and pointer arithmetic alone are not shared-memory
 accesses. Existing objects have no free operation; raw blocks do.
 
-**Gate G3:** before stage 5, define overlapping raw lifetimes/deallocation events
-and the precedence between race detection and invalid-memory diagnosis. An
+**G3 is resolved** by the [stage 5 lifetime rules](race-detection.md). An
 ordered use after free is invalid memory, not automatically a race. No current
 source establishes a native Cangjie guarantee for CJR's untyped raw heap.
 
@@ -255,7 +252,7 @@ internally. Follow the manual's Exception fragment, reject Error in CJR checked
 emission, and report the compiler/manual mismatch. Supporting runtime Error
 would require reopening scope; it is not a prerequisite for this milestone.
 
-**G1 — Normative 1.0.5 memory ordering, before stage 5.** A version-matched formal
+**G1 — Normative 1.0.5 memory ordering remains open.** A version-matched formal
 memory chapter was not retrieved. In particular, O1 states ordering for a get
 that returns successfully; it cannot justify ordering on a get that raises.
 R1 signals completion in finally for both results, and Sync.cpp publishes and
@@ -264,7 +261,7 @@ release/acquire annotations). This supports a model where observing either
 completion joins the child's history, but does not prove that 1.0.5 requires it.
 Locate authoritative version-matched evidence, or explicitly approve and label
 an implementation-specific diagnostic policy before finalizing this edge and
-claiming conformance. Repeated visibility experiments cannot close this gate.
+claiming conformance. Repeated visibility experiments cannot close this gate. Stage 5 leaves this edge unresolved and returns a distinct diagnostic when it changes the verdict.
 
 **G2 — Finally precedence, resolved for the selected implementation contract.**
 Stage 2 inspected the exact official v1.0.5 compiler tag's try/finally and throw
@@ -275,10 +272,9 @@ limits](sequential-exceptions.md#cangjie-105-evidence-and-gate-g2). The result i
 compiler-authoritative evidence for 1.0.5, not a claim that the previously missing
 formal specification was retrieved or that compiler correctness was proved.
 
-**G3 — Raw-memory lifetime diagnostics, before stage 5.** This is a CJR design
-obligation rather than a hidden promise about Cangjie's unsafe memory behavior.
-Document cell overlap and invalid-access precedence and test free/access cases
-before detector proofs. No raw operation may bypass monitoring.
+**G3 — Raw-memory lifetime diagnostics, resolved as CJR policy.** The [stage 5
+report](race-detection.md) specifies overlap, retired allocations and invalid-access
+precedence. The acceptance suite exercises both orderings of free and access.
 
 ## Native checks and recorded results
 
@@ -312,7 +308,7 @@ executables were missing when the first check was attempted. Lean 4.24.0 and Lak
 are now installed persistently under `~/.elan`, with shell startup configured to
 find them. The project still uses its unchanged `lean-toolchain` pin.
 
-Stages 1–4 are complete. G1 and G3 remain stage-5 prerequisites.
+Stages 1–5 are implemented. G1 remains open for normative failed-get ordering.
 The [stage-2 report](sequential-exceptions.md) and [stage-3 report](threads-and-futures.md)
 record the exception and thread interfaces.
 

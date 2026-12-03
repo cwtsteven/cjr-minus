@@ -108,21 +108,72 @@ theorem observe_same_exception (w : World) (tid : ThreadId) (t : Thread) (exn : 
       simpa [publishWorld, lookup_insert_other, ne] using old
 
 
- theorem runWorld_done {scheduler : Scheduler} {fuel : Nat} {previous : ThreadId} {w last : World} {v : Val}
-    (h : runWorld scheduler fuel previous w = .done v last) :
-    Steps w last ∧ mainResult last = some (.returned v) := by
-  fun_induction runWorld scheduler fuel previous w <;> simp_all
-  all_goals first
-    | exact .refl
-    | exact .cons (step_sound (by assumption)) (And.left (by assumption))
- theorem runWorld_raised {scheduler : Scheduler} {fuel : Nat} {previous : ThreadId} {w last : World} {exn : ExceptionId}
-    (h : runWorld scheduler fuel previous w = .raised exn last) :
-    Steps w last ∧ mainResult last = some (.raised exn) := by
-  fun_induction runWorld scheduler fuel previous w <;> simp_all
-  all_goals first
-    | exact .refl
-    | exact .cons (step_sound (by assumption)) (And.left (by assumption))
+theorem checkedStep_sound
+    (h : checkedStep history tid w = some (.ok (next, trace))) : Step w next := by
+  cases hs : step tid w <;> cases ht : w.threads.lookup tid <;>
+    simp only [checkedStep, hs, ht] at h <;>
+    repeat' split at h
+  all_goals simp_all
+  all_goals apply step_sound (tid := tid) <;> simp_all
+  all_goals repeat' split at h
+  all_goals simp_all
 
+ theorem runTrace_done {scheduler : Scheduler} {fuel : Nat} {previous : ThreadId} {w last : World} {v : Val}
+    (h : runTrace scheduler fuel previous w history = .done v last) :
+    Steps w last ∧ mainResult last = some (.returned v) := by
+  fun_induction runTrace scheduler fuel previous w history <;> simp_all
+  all_goals first
+    | exact .refl
+    | exact .cons (checkedStep_sound (by assumption)) (And.left (by assumption))
+ theorem runTrace_raised {scheduler : Scheduler} {fuel : Nat} {previous : ThreadId} {w last : World} {exn : ExceptionId}
+    (h : runTrace scheduler fuel previous w history = .raised exn last) :
+    Steps w last ∧ mainResult last = some (.raised exn) := by
+  fun_induction runTrace scheduler fuel previous w history <;> simp_all
+  all_goals first
+    | exact .refl
+    | exact .cons (checkedStep_sound (by assumption)) (And.left (by assumption))
+
+
+/-- A failed-get edge is optional. A definite race survives even the larger
+ordering; uncertainty means that precisely the smaller ordering has a race. -/
+theorem verdict_race_iff :
+    (∃ err, verdict history e = some (.raceError err)) ↔ Race.Races true history e := by
+  have strong := Race.detect_correct (includeFailed := true) history e
+  have weak := Race.detect_correct (includeFailed := false) history e
+  have inclusion := Race.definite_implies_possible (history := history) (e := e)
+  cases hw : Race.detect false history e <;> cases hs : Race.detect true history e <;>
+    simp_all [verdict]
+
+theorem verdict_unresolved_iff :
+    (∃ err, verdict history e = some (.unresolvedOrdering err)) ↔
+      Race.Races false history e ∧ ¬ Race.Races true history e := by
+  have strong := Race.detect_correct (includeFailed := true) history e
+  have weak := Race.detect_correct (includeFailed := false) history e
+  cases hw : Race.detect false history e <;> cases hs : Race.detect true history e <;>
+    simp_all [verdict]
+
+/-- A trace prefix consists exclusively of accepted events. The ordinary
+world relation is the projection that forgets diagnostics and history. -/
+inductive PrefixSteps : World → List Race.Event → World → List Race.Event → Prop where
+  | refl : PrefixSteps w h w h
+  | cons (picked : checkedStep h tid w = some (.ok (next, trace)))
+      (rest : PrefixSteps next trace last finalTrace) : PrefixSteps w h last finalTrace
+
+theorem runTrace_stops_before_error
+    (h : runTrace scheduler fuel previous w history = .diagnostic reason last) :
+    ∃ tid trace, PrefixSteps w history last trace ∧ checkedStep trace tid last = some (.error reason) := by
+  fun_induction runTrace scheduler fuel previous w history <;> simp_all
+  all_goals first
+    | exact ⟨_, _, .refl, by assumption⟩
+    | (obtain ⟨tid, trace, steps, failed⟩ := (by assumption :
+         ∃ tid trace, PrefixSteps _ _ last trace ∧ checkedStep trace tid last = some (.error reason))
+       exact ⟨tid, trace, .cons (by assumption) steps, failed⟩)
+
+theorem runWorld_done (h : runWorld scheduler fuel previous w = .done v last) :
+    Steps w last ∧ mainResult last = some (.returned v) := runTrace_done h
+
+theorem runWorld_raised (h : runWorld scheduler fuel previous w = .raised exn last) :
+    Steps w last ∧ mainResult last = some (.raised exn) := runTrace_raised h
 
 theorem completed_future_stable_steps (h : Steps w w') (old : w.futures.lookup fid = some f)
     (completed : f.result = some result) : w'.futures.lookup fid = some f := by
