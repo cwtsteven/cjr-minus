@@ -10,6 +10,9 @@ pinned to commit `c663bd896f92d4646901786642af823c6a278bed`.
 It imports only Lean's bundled `Std`; it uses no Iris, Rocq, stdpp, Mathlib,
 external proof framework, admitted proofs, or project-defined axioms.
 
+*An Executable Semantics for CJR− in Lean* presents the operational rules,
+proofs, and worked examples. [Read the paper (PDF)](paper/cjrminus.pdf) · [LaTeX source](paper/cjrminus.tex)
+
 ## Build and run
 
 Install Lean's `elan` toolchain manager, then run in this directory:

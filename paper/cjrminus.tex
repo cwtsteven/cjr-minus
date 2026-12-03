@@ -1,0 +1,1003 @@
+% Build in paper/ with: latexmk -pdf cjrminus.tex
+% A self-contained manuscript. All source links refer to the studied revision.
+\documentclass[acmsmall,nonacm,screen]{acmart}
+\usepackage{mathpartir,listings,tikz,needspace}
+\settopmatter{printfolios=true,printacmref=false}
+\authorsaddresses{}
+\definecolor{inkblue}{HTML}{214C67}
+\definecolor{codebg}{HTML}{F4F6F7}
+\lstset{basicstyle=\small\ttfamily,backgroundcolor=\color{codebg},
+  frame=none,xleftmargin=0pt,framexleftmargin=0pt,columns=fullflexible,
+  keepspaces=true,showstringspaces=false,aboveskip=6pt,belowskip=6pt,
+  literate={×}{{$\times$}}1 {←}{{$\leftarrow$}}1 {→}{{$\to$}}1 {∃}{{$\exists$}}1
+   {∧}{{$\land$}}1 {↔}{{$\leftrightarrow$}}1 {∈}{{$\in$}}1
+   {⟨}{{$\langle$}}1 {⟩}{{$\rangle$}}1}
+\newcommand{\CJR}{\texorpdfstring{CJR$^{-}$}{CJR-minus}}
+\newcommand{\kw}[1]{\ensuremath{\mathsf{#1}}}
+\newcommand{\cfg}[2]{\langle #1,#2\rangle}
+\newcommand{\mach}[3]{\langle #1,#2,#3\rangle}
+\newcommand{\headr}{\mathrel{\leadsto}}
+\newcommand{\ctxr}{\mathrel{\longrightarrow_{\!K}}}
+\newcommand{\exr}{\mathrel{\longrightarrow_{\!X}}}
+\newcommand{\ret}{\kw{ret}}
+\newcommand{\raiseX}{\kw{raise}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\source}[2]{\href{https://github.com/danghica/cjr-minus/blob/7475fd07abf951a94a5ad166ba00fb6010f3933a/#1}{#2}}
+\newcommand{\rulelabel}[1]{\textsc{#1}}
+\title{An Executable Semantics for \CJR{} in Lean}
+\subtitle{From heap reductions to exceptional futures}
+\renewcommand{\shortauthors}{}
+\date{}
+\begin{document}
+\begin{abstract}
+What can one prove about an imperative program using the same reduction
+function that runs it? We study this question in \CJR{}, a Lean formalisation
+of a monomorphic core for Cangjie. A deterministic reduction semantics
+accounts for mutable locals, higher-order functions, raw blocks, and heap
+objects. Its proofs range from preservation of shared list tails to a
+value-dependent count of the reductions taken by mergesort. We extend the
+core with nominal exceptions, futures, and reentrant mutexes. An explicit
+cleanup stack lets the same pending exception pass through a finalizer, a
+mutex release, and a failed future. The concurrent interpreter preserves
+terminating sequential exception runs at the same fuel. For shared memory,
+an executable monitor decides an inductive happens-before predicate on the
+chosen execution prefix. Two orderings expose exactly when a race verdict
+depends on the unresolved synchronization status of a failed future read.
+We present the operational rules alongside Lean definitions, follow a
+shared-memory recovery program through all three machines, and describe
+what checked Cangjie emission and versioned native observations establish.
+\end{abstract}
+\maketitle
+\section{Introduction}
+
+Consider a child thread that writes into a shared object and throws an
+exception. Its finalizer changes the object once more. The parent obtains the
+exception by reading the child's future. Can it tell whether the exception
+is the one it gave the child? Which write does the parent see? Has the lock
+been released? These questions involve three different pieces of state.
+Exception identity resides in a heap, the obligation to unlock resides on a
+continuation, and the evidence that two accesses are ordered resides in an
+execution history. An interpreter can produce the expected integer while
+getting any of the three wrong.
+
+\CJR{} gives these pieces separate mathematical representations, with Lean
+theorems connecting them. The starting point is the operational language and
+monomorphic printer of a pinned Rocq development~\cite{upstream}. Its
+functions can hold stack references, its raw pointers support integer offsets,
+and its object references may alias. The Lean reconstruction makes the choice
+of redex executable. This has a consequence for program verification.
+The predicate used in a library contract can say that \emph{this very program}
+runs to a value in a particular heap. Counting the witnesses to that
+predicate then gives an implementation-specific cost model.
+
+The extension to concurrency places a boundary around that determinism.
+Selecting a thread is an observable semantic choice. Choosing a thread twice
+in succession also gives no synchronization guarantee between it and a
+third thread. We therefore describe scheduling with an interleaving
+relation and define causal order on events attached to transitions.
+A gap in the evidence for Cangjie 1.0.5, concerning a future read that raises,
+is represented by a parameter of the order. A result about a program can
+then survive either interpretation.
+
+Three results organise the presentation.
+First, reduction to a value yields a contextual derivation, and heap
+representations lift those derivations to contracts. For example, sorting
+an already represented list of length 1,000 takes at most 406,970 core
+reductions (\S\ref{sec:libs}). Second, the exception machine implements
+ordinary core reductions under projection, and its terminating runs embed
+in the checked concurrent interpreter with the same final local state
+(\S\S\ref{sec:exceptions}--\ref{sec:threads}). Third, a terminal race
+report identifies concrete accesses in a prefix and stops in the world
+immediately before the offending step (\S\ref{sec:race}).
+The distinction between these statements matters. A theorem about every
+represented finite list quantifies over inputs. A diagnostic about a prefix
+quantifies over pairs of events in one execution.
+
+\section{Core terms, stores, and reductions}\label{sec:core}
+
+\CJR{} is a deeply embedded language. A CJR recursive function is syntax
+inspected by the evaluator. Its application and recursive call each have a
+place in an operational derivation. The core reconstructs 26 expression
+forms and 25 head rules. The following grammar groups representative forms.
+We omit internal forms for partial aggregate construction and use field
+indices \(i\) in place of source-level field names.
+\[
+\begin{aligned}
+v &::= n \mid b \mid () \mid \kw{ptr}(a) \mid \kw{obj}(o)
+       \mid \kw{slot}(\ell) \mid \kw{rec}\ f(x).e \mid (v_1,\ldots,v_k)
+       \mid \cdots\\
+e &::= v \mid x \mid e\,e \mid \kw{let}\ x=e\ \kw{in}\ e
+       \mid \kw{var}\ x=e\ \kw{in}\ e \mid x:=e \mid e_1\,;\,e_2\\
+  &\quad\mid \kw{if}\ e\ \kw{then}\ e\ \kw{else}\ e
+       \mid \kw{while}\ e\ \kw{do}\ e \mid e\mathbin{\oplus}e\\
+  &\quad\mid \kw{alloc}(e) \mid \kw{free}(e) \mid {!e}
+       \mid e\leftarrow e \mid \kw{offset}(e,e)\\
+  &\quad\mid \kw{new}(\bar e) \mid e.i \mid e.i:=e \mid \cdots
+\end{aligned}
+\]
+Lean distinguishes a recursive expression from the closure value produced
+by its head rule. A binder can omit its name. The primitive integer
+operations use mathematical integers. Division by zero and projecting a
+missing field both leave a non-value with no reduction. The core's intended
+monomorphic types help describe programs to the printer. The transition
+relation itself operates on untyped terms.
+
+Write \(\sigma=(S,R,B,O,\nu)\) for the core components of a state.
+\(S\) maps stack slots to values, \(R\) maps raw addresses to values,
+\(B\) maps allocation bases to their lengths, and \(O\) maps pairs
+\((o,i)\) to field values. Distinct Lean types wrap the integer locations in
+the keys of these maps. All four maps use finite association lists. The
+counter \(\nu\) supplies the next location. We write
+\(\sigma[S(\ell):=v]\) for a functional update and
+\(\sigma\setminus S(\ell)\) for erasure. Rules elide unchanged components.
+
+\subsection{Two kinds of substitution}
+
+Immutable binding substitutes a value. Mutable binding rewrites occurrences
+of a variable to operations on a fresh slot. Write \(e[v/x]\) for the first
+operation and \(e\{x\mapsto\ell\}\) for the second. The latter translates a read of
+\(x\) to a load, an assignment to \(x\) to a slot write, and an assignment
+to a field of \(x\) to a slot-field write. Both traversals respect shadowing
+and descend into closure bodies and aggregate values. These substitutions
+implement the named-binder conventions of the core.
+\begin{mathpar}
+\inferrule*[right=Let]{ }{
+ \cfg{\kw{let}\ x=v\ \kw{in}\ e}{\sigma}\headr\cfg{e[v/x]}{\sigma}}
+\and
+\inferrule*[right=Var]{\ell=\nu \qquad \sigma'=\sigma[S(\ell):=v,\ \nu:=\nu+1]}{
+ \cfg{\kw{var}\ x=v\ \kw{in}\ e}{\sigma}
+ \headr\cfg{\kw{pop}_{\ell}(e\{x\mapsto\ell\})}{\sigma'}}
+\and
+\inferrule*[right=Pop]{ }{
+ \cfg{\kw{pop}_{\ell}(v)}{\sigma}\headr\cfg{v}{\sigma\setminus S(\ell)}}
+\end{mathpar}
+For a closure value \(w=\kw{rec}\ f(x).e\), application takes the step
+\[
+ \cfg{w\,v}{\sigma}\headr\cfg{(e[w/f])[v/x]}{\sigma}.
+\]
+Substituting the closure for its
+self-name before substituting the argument makes recursive calls ordinary
+applications. An anonymous binder makes its substitution the identity.
+
+The explicit \(\kw{pop}\) explains an otherwise surprising execution.
+Let \(g\) be the value of \(\kw{var}\ x=7\ \kw{in}\ (\kw{rec}\ f(u).x)\).
+The resulting closure's body reads \(\ell\), but \rulelabel{Pop} has
+already erased \(S(\ell)\) when the caller invokes \(g\). The read is stuck.
+A mutable binding's scope controls its slot lifetime even when a closure
+escapes. This example also explains the need for a capture check at thread
+creation in \S\ref{sec:threads}.
+
+\subsection{Address arithmetic and heap allocation}
+
+For \(n>0\), let \(Z(a,n)\) bind the integer zero to the addresses in
+\([a,a+n)\). Let \(R\ominus[a,a+n)\) delete this interval. Updates on the
+left of \(\uplus\) take precedence. Representative head rules are
+\begin{mathpar}
+\inferrule*[right=Alloc]{n>0 \quad a=\nu \quad
+ \sigma'=\sigma[R:=Z(a,n)\uplus R,\ B(a):=n,\ \nu:=a+n]}{
+ \cfg{\kw{alloc}(n)}{\sigma}\headr\cfg{\kw{ptr}(a)}{\sigma'}}
+\and
+\inferrule*[right=Free]{B(a)=n \quad
+ \sigma'=(\sigma\setminus B(a))[R:=R\ominus[a,a+n)]}{
+ \cfg{\kw{free}(\kw{ptr}(a))}{\sigma}\headr\cfg{()}{\sigma'}}
+\and
+\inferrule*[right=Store]{a\in\operatorname{dom}R}{
+ \cfg{\kw{ptr}(a)\leftarrow v}{\sigma}\headr\cfg{()}{\sigma[R(a):=v]}}
+\end{mathpar}
+Offsetting adds an integer to the address. A later load or store asks whether
+the effective address is present. Freeing asks the stronger question whether
+it is a registered base. Free leaves \(\nu\) at its current value. Allocating
+an object with fields \(\bar v\) instead takes one fresh object identity,
+initialises \(O(\nu,i)=v_i\) for each field, and increments \(\nu\) by one,
+including when there are no fields. A structure is a value whose fields can
+be copied. Updating a field of a structure in a mutable local replaces its
+slot value. An object-field write updates \(O\), so every reference to the
+object observes that change.
+
+The predicate \code{StateWF} puts allocated keys below \(\nu\), requires
+every registered interval to lie below the allocation frontier and contain
+its cells, and requires distinct registered intervals to be disjoint.
+Initial well-formedness and freshness at \(\nu\) are proved. Later program
+proofs often need a smaller invariant concerning only object identities.
+The development does not assume a global type-safety or well-formedness
+preservation theorem for arbitrary terms.
+
+\subsection{From an executable choice to a derivation}
+
+Evaluation contexts specify left-to-right call by value. Thus the two
+application contexts are \([\,]\,e\) and \(v\,[\,]\). A strict binary
+operator has analogous contexts, even for Boolean conjunction. Aggregate
+contexts remember the list of values already computed and the expressions
+still to evaluate. Let \(K[e]\) denote filling one item. The independent
+contextual relation is the least relation closed under
+\begin{mathpar}
+\inferrule*[right=Head]{\cfg{e}{\sigma}\headr\cfg{e'}{\tau}}
+ {\cfg{e}{\sigma}\ctxr\cfg{e'}{\tau}}
+\and
+\inferrule*[right=Under]{\cfg{e}{\sigma}\ctxr\cfg{e'}{\tau}}
+ {\cfg{K[e]}{\sigma}\ctxr\cfg{K[e']}{\tau}}.
+\end{mathpar}
+The implementation chooses a list of such items, outermost first, and a
+focus. Here is its entire core step function in Lean~\cite{lean}.
+\begin{lstlisting}
+def step (e : Expr) (s : State) : Option (Expr × State) := do
+  let (ks, redex) := decompose e
+  let (e', s') ← baseStep redex s
+  return (fill ks e', s')
+\end{lstlisting}
+Write \(c\to d\) when this function returns \code{some} \(d\).
+The graph is deterministic by injectivity of \code{some}. A more informative
+fact is \(\to\ \subseteq\ {\ctxr}\). To prove it, first show
+\(\kw{fill}(\kw{decompose}(e))=e\) by induction over the decomposition.
+A successful head reduction gives a \rulelabel{Head} derivation. Induction
+on the frame list wraps that derivation in \rulelabel{Under} once for each
+item. Finally, the reconstruction equation identifies the source term.
+This is the proof of \source{Cjr/Properties.lean}{\code{step_contextual}}.
+The stated correspondence is in this direction.
+
+Write \(\langle e,\sigma\rangle\Downarrow\langle v,\tau\rangle\) for
+\(\langle e,\sigma\rangle\to^*\langle v,\tau\rangle\). A completed
+fuel-bounded run gives such a derivation and hence a contextual derivation.
+Zero fuel suffices for a value. A non-value with zero fuel yields timeout,
+which alone says nothing about the existence of a later result. One way to
+obtain sufficient fuel is to construct a terminating derivation by induction
+on the represented input and recover the bound from its length.
+
+\paragraph{A seven-step execution.}
+Consider \(\kw{var}\ x=1\ \kw{in}\ ((x:=x+1)\,;\,x)\).
+The first transition creates a slot \(\ell=\nu\) and wraps the body in
+\(\kw{pop}_\ell\). Inside that frame, the evaluator first loads 1 and then
+reduces \(1+1\) to 2. The fourth step writes 2 to the slot and returns unit.
+The fifth discards unit in the sequence, the sixth reads the slot, and the
+seventh returns 2 and erases the slot. The allocation counter has advanced
+even though the stack is empty again. Lean can check the result and the
+entire final state by definitional equality.
+\begin{lstlisting}
+def increment : Expr :=
+  let one := Expr.val (.lit (.int 1))
+  .varBind "x" one
+    (.seq (.assign "x" (.binOp .plus (.var "x") one)) (.var "x"))
+
+example : run 7 increment stateInit =
+    .done (.lit (.int 2)) {stateInit with next := stateInit.next + 1} := rfl
+\end{lstlisting}
+Here \code{rfl} asks the kernel to reduce the two sides until they agree.
+It suffices for a closed execution like this one. In the following section
+the initial heaps and input lengths are variables, so the proofs have to
+construct derivations uniformly.
+
+\section{Reasoning about heap programs}\label{sec:libs}
+
+The distinction between \(\to\) and \(\Downarrow\) lets us reason about a
+recursive call without writing out every administrative reduction. For
+example, the derived rule for immutable binding
+is
+\begin{mathpar}
+\inferrule*[right=Eval-Let]{\cfg{a}{s}\Downarrow\cfg{v}{t} \\
+                         \cfg{b[v/x]}{t}\Downarrow\cfg{w}{u}}
+ {\cfg{\kw{let}\ x=a\ \kw{in}\ b}{s}\Downarrow\cfg{w}{u}}.
+\end{mathpar}
+Its Lean proof lifts the first derivation under a binding context, takes one
+head step, and appends the second derivation. Each of the following contracts
+uses rules derived in this way.
+
+\subsection{Persistent nodes and a mutable cursor}
+
+Let \(p\models_s xs\) mean that object \(p\) represents the finite sequence
+\(xs\) in \(s\). Its definition reads actual object fields. We abbreviate
+\(O_s(p,i)\) by \(p[i]\) below.
+\begin{mathpar}
+\inferrule*[right=Nil]{p[0]=\kw{false}}{p\models_s [\,]}
+\and
+\inferrule*[right=Cons]{p[0]=\kw{true} \quad p[1]=x \quad
+p[2]=\kw{obj}(q) \quad q\models_s xs}{p\models_s x::xs}
+\end{mathpar}
+The empty sequence has a sentinel object. The inductive derivation is
+finite, and two derivations for the same \(p,s\) have equal contents.
+Two roots can share a suffix. Let \(\kw{bounded}(s)\) mean that every
+occupied object identity is less than \(\nu_s\). Write \(s\preceq t\) for
+the library postcondition \code{Preserves}. It requires old object cells to
+retain their values, equal stack, raw and block maps, and a bounded \(t\).
+
+Suppose \(p\models_s xs\), \(q\models_s ys\), and \(\kw{bounded}(s)\).
+Then there exist \(r,t\) such that
+\[
+ \cfg{\kw{append}(p,q)}s\Downarrow\cfg{\kw{obj}(r)}t,\qquad
+ r\models_t xs\mathbin{+\!\!+}ys,\qquad s\preceq t .
+\]
+If \(xs\) is empty, append returns the second root. Otherwise it recurses
+on the first tail and allocates a new head pointing to the recursive
+result. The recursive proof transports the second root's representation
+through heap extension, even if that root points inside the first list.
+The induction for reverse generalises over the accumulator, so reversing \(xs\) onto an
+accumulator \(ys\) produces \(\kw{reverse}(xs)\mathbin{+\!\!+}ys\).
+The resulting append and reverse laws compare represented sequences. For
+example, reversing twice can allocate a different root for the same sequence.
+The compositional predicate \code{Models} quantifies over bounded extensions
+of the starting heap, so these laws also apply to nested program expressions.
+
+An iterator changes the preservation argument. Its two fields retain an
+original root and a current cursor. Both spines lie below the iterator's
+allocation address, and the original contents decompose as
+\(xs=us\mathbin{+\!\!+}rs\), where \(rs\) is represented by the cursor.
+When \(rs=x::rs'\), a call to \kw{next} returns the current node and writes
+the tail into the cursor field. The allocation order makes it impossible
+for this write to change a field of either spine. When \(rs=[]\), every
+subsequent call returns the absent option in exactly the same state.
+The frame for a successful call allows a change at \((it,1)\) alone and
+preserves even the allocation counter. The concrete option is a tagged
+aggregate in the core and a native option in the emitted method.
+
+\subsection{Counting the reductions of mergesort}
+
+The CJR mergesort splits alternating elements into two lists, sorts those
+lists recursively, and merges the results. For \(p\models_s xs\) and
+\(\kw{bounded}(s)\), the proof constructs a terminating execution, a
+result \(r\models_t ys\), and \(s\preceq t\). Its functional specification is
+\[
+ \kw{Sorting}(xs,ys) \equiv
+       \kw{Pairwise}(\leq,ys)\ \land\ \kw{Perm}(ys,xs).
+\]
+Multiplicity matters here. A function that eliminated duplicates could
+satisfy sortedness and set equality while violating this contract.
+\source{Cjr/LinkedList/MergeSort/Correctness.lean}{\code{sort_correct}}
+connects both clauses to execution of the CJR function.
+
+Refine \(\to^*\) to \(\to^k\) by indexing a derivation with its number of
+transitions. Lifting a step under any number of contexts still costs one.
+The counted proof builds a witness of length \(T(xs)\) for the actual call.
+Determinism and terminality of values force any completed counted run from
+that configuration to have the same length. For the two alternating halves
+\(a,b\), let \(\widehat a,\widehat b\) denote their sorted sequences.
+With \(n=|xs|\), the exact recurrence is
+\begin{align*}
+ T([])&=3, & T([x])&=7,\\
+ T(xs)&=T(a)+T(b)+M(\widehat a,\widehat b)+15n+21
+      &&(n\geq2).
+\end{align*}
+Splitting costs \(15n+6\). Merge costs 7 when its left argument is empty,
+9 when only its right argument is empty, and otherwise 22 plus the cost of
+merging after consuming the chosen head. Thus
+\(M(a,b)\leq22(|a|+|b|)+9\). The branch asymmetry is observable even on
+two elements. \(T([1,2])=94\), whereas \(T([2,1])=96\). Both counts
+include allocations, field reads, tests and applications.
+
+\begin{theorem}[Reduction budget]
+For a represented list of length \(n\geq1\) in a bounded state, the exact
+cost of sorting satisfies
+\[
+ 15n\lfloor\log_2 n\rfloor \ \leq\ T(xs)\
+ \leq\ 37n(\lceil\log_2 n\rceil+1)-30 .
+\]
+The upper bound suffices as fuel to return a represented sorted result while
+preserving the caller's heap.
+\end{theorem}
+\begin{proof}[Proof outline]
+The halves have sizes \(\lceil n/2\rceil,\lfloor n/2\rfloor\).
+Absorb the constant into \(F(xs)=T(xs)+30\). The upper recurrence becomes
+\(F(xs)\leq F(a)+F(b)+37n\), with \(F([x])=37\).
+Induct on a height \(k\) such that \(n\leq2^k\). Each recursive level
+charges at most \(37n\), since the lengths of the subproblems sum to \(n\).
+For the lower bound, \(2^k\le n\) guarantees \(k\) levels of splitting
+with cost at least \(15n\) per level. Applying the counted execution to
+the fuel interpreter yields the stated budget.
+\end{proof}
+For \(n=1000\), \(k=10\) gives \(37\cdot1000\cdot11-30=406{,}970\).
+For \(n=0\), the exact base cost of three applies. Building the input,
+the Lean cost of scanning an association list, and the bit complexity of
+arithmetic all lie outside this unit of cost. The link to the interpreter
+can be used directly in Lean, within \code{Cjr.LinkedList.MergeSort}.
+\begin{lstlisting}
+example (hp : Represents s p xs) (hb : Bounded s) :
+    ∃ r t, run (worstBudget xs.length) (sortList p) s
+             = .done (reference r) t ∧
+           Represents t r (sorted xs) ∧ Preserves s t :=
+  budget_suffices hp hb
+\end{lstlisting}
+
+\subsection{An operational counterexample from voting}\label{sec:voting}
+
+The voting application illustrates a different use of determinism.
+It implements instant-runoff counting with partial rankings. A tied
+minimum is resolved by eliminating the greatest candidate identifier among
+the tied candidates. For multiple choices, each elected candidate is removed
+and a fresh runoff selects the next one. The checked builder validates ballots
+and sorts whole ballots canonically while preserving each ranking and its
+multiplicity. Hence permuting voters gives the same generated expression.
+Single-winner and bounded multi-choice anonymity follow for all successful
+executions, including final heaps, and for every fuel in the interpreter.
+The tie rule makes candidate identifiers consequential.
+
+A single-winner safety theorem concerns unanimous preference. If every voter
+ranks a valid candidate \(a\) above \(b\), then no completed checked election
+returns \(b\). An omitted candidate ranks below every listed candidate. The
+builder computes eligible candidates, and a CJR guard maps an ineligible
+outcome to the sentinel \(-1\). The proof verifies the guard against
+small-step execution. Termination of the general counting loop and
+unreachability of the guard's fallback are separate properties.
+
+For monotonicity one can refute the universal statement by running two
+programs. Take \(A=0,B=1,C=2\), with two ballots \(ABC\), two \(BAC\),
+and three \(CBA\), in decreasing order of preference. First-choice totals
+are \((2,2,3)\). Eliminating \(B\) transfers two votes to \(A\), which wins
+\(4\) to \(3\). Change just one \(CBA\) to \(ACB\), raising \(A\) while
+preserving the order of \(C,B\). Totals become \((3,2,2)\).
+Now \(C\) is eliminated and its two votes elect \(B\), again \(4\) to \(3\).
+All candidates pass the Pareto guard in both profiles.
+Lean's kernel checks the two concrete interpreter observations. Interpreter
+soundness turns each into an execution, and determinism excludes any
+execution returning \(A\) on the second profile. This last step removes the
+fuel bound from the counterexample. The result is a negation about the
+checked CJR election program, \source{voting/NotMonotone.lean}{\code{election_not_monotone}}.
+The multi-choice application has a residual eligibility check at each
+position. Its general sequential-runoff correctness remains open.
+
+\section{Exceptions as pending completions}\label{sec:exceptions}
+
+An exception transfers control across contexts whose pending work may
+itself be observable. Dropping all contexts at once would skip deletion of
+a mutable slot. Substituting a handler body into the original try expression
+could let a sibling clause catch a throw from that handler. The exception
+machine exposes both obligations by making the context stack explicit.
+Its configurations and completions have the forms
+\[
+ c=\mach{u}{F}{s},\qquad
+ u ::= \kw{eval}(e)\mid\kw{complete}(r),\qquad
+ r ::= \ret(v)\mid\raiseX(\xi).
+\]
+An exception reference \(\xi\) is a value that can be stored or passed.
+The control state \(\raiseX(\xi)\) propagates that reference. A fresh
+reference maps to its nominal class in a separate heap \(X_s\).
+Validated declaration lists specify a finite hierarchy rooted at
+\code{Exception}. Catch matching inspects clauses in source order and tests
+subtyping against each class in a clause. An empty type list denotes a
+wildcard. On a match the binder receives the same \(\xi\).
+
+Write \(u\mid F\) for control and a stack, innermost first. In the rules
+below bare terms stand for evaluation and bare completions stand for
+completed control. We suppress unchanged state. Let
+\(\kw{select}(H,X_s(\xi),\xi)=h\) mean that matching has already substituted
+the reference into the selected handler. With \(g\) an optional cleanup,
+representative transitions are
+\begin{mathpar}
+\inferrule*[right=Catch]{\kw{select}(H,X_s(\xi),\xi)=h}{
+ \raiseX(\xi)\mid\kw{handler}(H,g)::F \exr
+ h\mid\kw{ensure}(g)::F}
+\and
+\inferrule*[right=Cleanup]{g=\kw{some}(e_g)}{
+ r\mid\kw{ensure}(g)::F\exr e_g\mid\kw{finally}(r)::F}
+\and
+\inferrule*[right=Resume]{ }{
+ \ret(v)\mid\kw{finally}(r)::F\exr r\mid F}
+\and
+\inferrule*[right=Replace]{ }{
+ \raiseX(\xi')\mid\kw{finally}(r)::F\exr\raiseX(\xi')\mid F}
+\end{mathpar}
+A normal try return and an unmatched exception both enter the same cleanup
+operation. With no cleanup expression it immediately reinstates the pending
+completion. When unwinding an ordinary frame the machine propagates the
+exception and discards that frame's remaining work. For a \(\kw{pop}_\ell\)
+frame it also deletes \(S(\ell)\). A matching handler leaves an
+\(\kw{ensure}\) in place of the list of clauses. If that handler throws,
+cleanup still runs and a sibling handler is no longer available. A return
+from cleanup restores the saved completion even if cleanup computed a
+different value. A throw from cleanup replaces the saved completion even
+if the original exception had a different identity.
+
+In Lean the distinction between a value from cleanup and a new exception is
+visible in the definition of \code{Exceptions.step}. For the replacement
+case, the rule reduces definitionally even with unknown frames and state.
+\begin{lstlisting}
+example (exn : ExceptionId) (pending : Completion)
+    (fs : List Frame) (s : State) :
+    step ⟨.complete (.raised exn), .finally pending :: fs, s⟩ =
+      some ⟨.complete (.raised exn), fs, s⟩ := rfl
+\end{lstlisting}
+
+\paragraph{Connection to the core.}
+The executable exception function uses \code{baseStep} at an ordinary head
+redex. For an expression needing a context it can move a whole decomposition
+onto the frame stack and resume its frames individually. The independent
+inductive \code{Exceptions.Step} has constructors for head reduction,
+decomposition, resumption, and each control operation above. A successful
+machine step gives a derivation in this relation. Let \(\pi\) plug ordinary
+frames around an evaluable term or a returned value. The ordinary-step
+embedding takes the following form.
+\[
+ \cfg{e}{s}\to\cfg{e'}{t}\quad\Longrightarrow\quad
+ \exists c.\ \mach{\kw{eval}(e)}{[]}{s}\exr^* c
+                    \ \land\ \pi(c)=\cfg{e'}{t}.
+\]
+A compact core transition can therefore correspond to several machine
+transitions. This is why the core reduction budget applies to \code{Cjr.run}.
+The equal-fuel comparison in the next section uses \code{Exceptions.run}.
+
+\section{Threads, futures, and synchronization}\label{sec:threads}
+
+A world \(W\) contains shared state, a table of threads, a table of futures,
+a mutex table, fresh-handle counters, and a log of child failures.
+Thread \(i\) owns its control, frames, stack, and status. A future maps a
+handle \(f\) to a producer and either a pending marker \(\bot\) or a
+completion \(r\). The main thread is \(0\). The embedding \(\kw{solo}(c)\)
+places the local configuration \(c\) in main and moves its stack out of the
+shared state. To perform a local step, the machine temporarily combines the
+selected thread's stack with the shared heaps, takes an exception-machine
+step, and distributes the resulting state back to those two places.
+
+\subsection{Interleavings and repeatable reads}
+
+Write \(W\xrightarrow{i} W'\) for a world transition by \(i\). It requires
+main to have no final completion, an entry for \(i\), and a thread-rule
+derivation. The unlabelled relation existentially chooses \(i\). To display
+local effects, use \(i[u,F]\) for a running thread and \(f\mapsto(j,z)\)
+for a future entry. The following rules show the changed entries of the
+world. Unmentioned threads, frames and heaps carry through. Thread and
+future handles with the same number have distinct Lean types.
+\begin{mathpar}
+\inferrule*[right=Spawn]{j=\kw{nextThread}(W) \quad f=\kw{futureId}(j)\\
+     j,f\text{ fresh} \quad \kw{stackFree}(e)}{
+ i[\kw{spawn}(e),F]\xrightarrow{i}
+ i[\ret(f),F]\ \|\ j[e,[]]\ \|\ f\mapsto(j,\bot)}
+\and
+\inferrule*[right=Publish]{j\ne0 \quad f=\kw{futureId}(j)}{
+ j[r,[]]\ \|\ f\mapsto(j,\bot)\xrightarrow{j}
+ j[\kw{finished}]\ \|\ f\mapsto(j,r)}
+\and
+\inferrule*[right=Get]{ }{
+ i[\kw{get}(f),F]\ \|\ f\mapsto(j,r)\xrightarrow{i}
+ i[r,F]\ \|\ f\mapsto(j,r)}
+\end{mathpar}
+\rulelabel{Spawn} advances the fresh counter and starts the child with an
+empty private stack. Before execution a lexical check rejects a child that
+captures a mutable local directly or through a capturing closure. Taking
+an immutable snapshot of an integer local before spawning is permitted.
+An immutable binding holding an object reference can still give two
+threads access to the same field. At runtime the spawn premise additionally
+checks the substituted body for stack references and internal pop forms.
+
+If \(f\) is pending, \(\kw{get}(f)\) marks the caller as waiting and retains
+its continuation. After publication that caller can be scheduled again to
+observe \(r\). Reading a ready future leaves the result installed, so two
+waiters can receive the same value or raise the same \(\xi\). Publication
+of a failure appends \((j,\xi)\) to the world's diagnostic log once.
+Repeated reads propagate the exception without repeating that log entry.
+A child can publish only after exhausting its frames. Main with a completion
+and empty frames ends the run, even with unfinished children. In particular,
+there is no rule that implicitly joins all threads on main's return.
+
+\paragraph{Invariants of reachable worlds.}
+Induction on the independent thread rules proves that main remains present,
+the shared stack stays empty, allocated thread and future numbers stay
+below the next thread number, and each future names a present producer
+with the matching number. Mutex handles stay below the next mutex number.
+Publication can update a pending future once. Inspection of every subsequent
+transition shows that an already completed entry is preserved, and induction
+lifts this result to arbitrary finite executions. These proofs rely on
+which entries each constructor of the transition relation can change.
+They hold independently of either executable scheduler.
+
+\subsection{Reentrancy and scoped release}
+
+Mathematically, describe a held lock by \((i,d)\), with \(d\ge1\) the number
+of outstanding acquisitions. An unlocked mutex acquired by \(i\) becomes
+\((i,1)\). Reacquisition by \(i\) increments \(d\). Another thread waits.
+Releasing \((i,1)\) by \(i\) unlocks it, and releasing \((i,d+1)\) leaves
+\((i,d)\). The Lean constructor \code{Mutex.held i n} stores \(n=d-1\).
+A release by a nonowner or a release of a free mutex initiates a throw of
+a fresh \code{IllegalSynchronizationStateException}. A missing mutex handle
+has no such rule. A waiting thread can retry when it finds the lock free.
+The retry makes it runnable and it must still acquire the lock.
+
+A synchronized body uses the ordinary exception cleanup machinery. Write
+\(M\xrightarrow{\kw{acq}(i)}M'\) for a successful acquisition and
+\(U_m=\kw{ensure}(\kw{some}(\kw{unlock}(m)))\). Scoped entry is then
+\begin{mathpar}
+\inferrule*[right=Sync]{M(m)\xrightarrow{\kw{acq}(i)}M'}{
+ i[\kw{sync}(m,e),F]\ \|\ m\mapsto M(m)
+ \xrightarrow{i} i[e,U_m::F]\ \|\ m\mapsto M'}.
+\end{mathpar}
+The body runs with one additional unlock obligation. An acquisition that
+blocks installs none. On either form of completion, the frame invokes the
+unlock expression under \(\kw{finally}(r)\). The mutex algebra proves
+that one matching release restores the state before a successful
+acquisition. A step by a different thread preserves the owner and precise
+depth of a held mutex. The discipline here concerns the acquisition made
+by the synchronized block. Explicit lock operations in user code still
+have their own effects.
+
+\subsection{What conservativity means for an executable runner}
+
+The runner chooses an enabled thread using a supplied scheduler. The default
+round-robin policy chooses the least enabled identifier greater than the last
+choice, wrapping to the least identifier if needed. A main-first policy
+chooses the least identifier. The relation assumes no fairness. When there
+is no enabled thread, the runner distinguishes a wait configuration
+(including at least one blocked thread and only legitimately blocked or
+finished peers) from a stuck configuration. A child waiting for a mutex
+held by its parent while the parent waits for that child's future is an
+example of the former. Fuel exhaustion, a scheduler selecting an unavailable
+thread, and rejected captures have separate outcomes.
+
+\begin{theorem}[Sequential conservativity]
+Suppose capture checking accepts \(e\), and a scheduler selects main
+whenever the enabled list is \([0]\), for every previous choice.
+If the exception runner on \(e,s\) with fuel \(k\) returns \(v,t\) or raises
+\(\xi,t\), the checked concurrent runner with the same scheduler and fuel
+produces that completion in the world
+\(\kw{solo}(\mach{\kw{complete}(r)}{[]}{t})\), where \(r=\ret(v)\) or
+\(r=\raiseX(\xi)\), respectively.
+\end{theorem}
+\begin{proof}[Proof outline]
+A successful local step in the singleton world is a successful concurrent
+step by main. It passes the memory checks because a successful sequential raw
+operation has a valid address, and a history containing events only from
+main cannot exhibit a conflict between different threads. Any newly
+recorded event still belongs to main. Induct on the sequential runner's
+fuel carrying this history invariant. At a nonfinal step the enabled list
+is precisely \([0]\), so the scheduler hypothesis gives the next choice.
+At termination the stack stored in main reconstructs the full final
+sequential state. See \source{Cjr/Concurrent/Sequential.lean}{\code{runWith_sequential_done}
+and \code{runWith_sequential_raised}}.
+\end{proof}
+
+\section{Happens-before on an executed prefix}\label{sec:race}
+
+On its own, the world relation can serialise two writes to an object field
+by unrelated threads. Serialisation in a particular run gives an order in
+which to inspect the writes. Whether their programs synchronized is a
+different question. Following the causal-order construction of
+Lamport~\cite{lamport}, the monitor records events and takes paths through
+specified edges. Steps involving only internal bookkeeping may emit no event.
+
+\paragraph{Cells and overlap.}
+An event has a serial number, thread, action and a finite list of accesses.
+A shared cell is a raw address or an object-identity/field pair. A stack
+cell has a thread, a slot, and optionally a field number. A whole-slot
+access overlaps every field in its slot. Distinct fields are disjoint.
+Kinds are read, write, initialize and deallocate. Two accesses conflict
+when their cells overlap and at least one kind differs from read. Allocation
+and free can issue several accesses in one event. For example freeing a
+four-cell block conflicts with a write to its third cell. A structure
+projection on an already computed value and a pointer offset issue no
+independent memory event.
+
+\paragraph{Paths.}
+Let \(P\) be the accepted event prefix and let \(\delta\in\{0,1\}\).
+A direct edge \(a\prec_\delta b\) requires a smaller event number for \(a\)
+and one of the following conditions.
+\begin{enumerate}
+\item \(a,b\) belong to the same thread, or \(a\) spawns the thread of \(b\).
+\item \(a\) releases a mutex at its final depth and \(b\) acquires that same
+mutex from the free state.
+\item \(a\) publishes a future and \(b\) successfully observes that future.
+When \(\delta=1\), observation that raises its stored exception also qualifies.
+\end{enumerate}
+Let \(a<^\delta_P b\) be a nonempty path of these edges whose intermediate
+events are in \(P\) in chronological order. In Lean, histories are newest
+first. The inductive constructors introduce a direct edge on the empty
+history, skip the newest event, or extend a prefix path through that newest
+event by a direct edge. For proposed event \(e\), define
+\begin{align*}
+ \mathcal R_\delta(P,e)\ \iff\ %
+  \exists p\in P.\ &\kw{tid}(p)\ne\kw{tid}(e)\ \land\
+     \neg(p<^\delta_P e)\\[-2pt]
+ &{}\land\ \exists a\in\kw{acc}(p),\,b\in\kw{acc}(e).\
+                         \kw{conflict}(a,b).
+\end{align*}
+The reachability algorithm scans from newest to oldest with a set of possible
+targets (represented as a list). When a scanned event has an edge to a
+target, it becomes a target itself. The induction invariant says that a
+query from \(a\) succeeds precisely when \(a\) has a path to a member of
+the original target list. Taking \([e]\) as the target and enumerating
+conflicting accesses gives the checked equivalence below, in
+\code{Cjr.Concurrent.Race}.
+\begin{lstlisting}
+example (history : List Event) (e : Event) :
+    (detect includeFailed history e).isSome = true ↔
+      Races includeFailed history e :=
+  detect_correct history e
+\end{lstlisting}
+The witness theorem additionally identifies the reported prior event,
+attempted event, thread inequality, absence of an ordering path, and the
+two actual accesses. Keeping full history makes the algorithm a reference
+decision procedure. No bound on runtime instrumentation overhead follows.
+
+\subsection{An unresolved ordering with a decidable consequence}
+
+Versioned runtime evidence for Cangjie 1.0.5 places normal and exceptional
+results behind the same completion signal. The normative synchronization
+guarantee for a future read that raises remains unresolved~\cite{runtime,contract}.
+The inclusion \(<^0_P\,\subseteq\,<^1_P\) follows by induction on paths,
+so \(\mathcal R_1\) implies \(\mathcal R_0\). For a valid candidate memory
+event the three possible outcomes exhaust the possibilities.
+\[
+ \kw{verdict}(P,e)=
+ \begin{cases}
+ \kw{accept} & \neg\mathcal R_0(P,e),\\
+ \kw{unresolvedOrdering} & \mathcal R_0(P,e)\land\neg\mathcal R_1(P,e),\\
+ \kw{raceError} & \mathcal R_1(P,e).
+ \end{cases}
+\]
+For example, take a child write to a field followed by failure publication.
+Let the parent get the future, catch the exception, and read the same
+field. If the failed observation is the only candidate cross-thread link
+from the write to the read, the read receives the middle verdict. If the
+child and parent independently write the same field after spawn with no
+intervening synchronization between them, even the stronger graph lacks
+a path and the second write receives a definite report.
+
+The raw-heap policy also accounts for invalid accesses. After a known
+deallocation the monitor considers an attempted access to the retired cell
+before returning a memory error. An unordered free and read can therefore
+give a race witness even though the underlying load has no successor.
+An ordered access to the freed cell yields \code{invalidMemory}. An address
+outside any recorded lifetime with no live cell is immediately invalid.
+These are choices about CJR's raw blocks. They give no general memory-safety
+theorem for native pointer code.
+
+Write \((W,P)\Rightarrow^*(V,Q)\) for a sequence of accepted checked steps.
+Each accepted transition projects to an independent world transition.
+If the trace runner reports diagnostic \(d\) at \(V\), then
+\[
+ \exists Q,i.\ (W,P)\Rightarrow^*(V,Q)\ \land\
+              \kw{checkedStep}(Q,i,V)=\kw{error}(d),
+\]
+where the equation abbreviates a present error result.
+Thus the state supplied with the witness precedes the rejected access.
+This terminal outcome belongs to the runner and cannot be caught by CJR
+exception handlers. All of these statements concern the executed prefix.
+They make no quantification over unexplored schedules.
+
+\Needspace{19\baselineskip}
+\section{A failed future with an ordered result}\label{sec:recovery}
+
+We can now answer all three questions from the introduction. The following
+pseudocode follows the CJR term
+\source{Cjr/Concurrent/Examples.lean}{\code{sharedRecovery}}.
+The object, mutex, and exception are allocated before the child is spawned.
+\begin{lstlisting}
+let m = Mutex(), box = Box(0), original = FirstException()
+let f = spawn {
+  synchronized(m) {
+    try { box.value = 40; throw original }
+    finally { box.value = box.value + 2 }
+  }
+}
+try { get(f); 0 }
+catch (caught : FirstException) {
+  synchronized(m) { if sameRef(caught, original) then box.value else 0 }
+}
+\end{lstlisting}
+Let \(\xi\) be the identity of \code{original}. Immediately after the
+child's throw reaches the inner try, the pending control is
+\(\raiseX(\xi)\) and the lock is held at depth one. The try has no matching
+clause, so its finally evaluates under
+\(\kw{finally}(\raiseX(\xi))::U_m::[]\). Its read sees 40 and its write
+stores 42. Its return restores \(\raiseX(\xi)\), at which point \(U_m\)
+runs the unlock under another pending-completion frame. Only after this
+second cleanup restores the exception is the child eligible to publish
+\(f\mapsto(j,\raiseX(\xi))\).
+
+If main arrived early it wakes with that completion. If main arrived late
+it obtains the completion immediately. In both cases matching binds
+\code{caught} to \(\xi\). The reference test succeeds and the parent
+acquires the mutex before reading. Figure~\ref{fig:order} shows the two
+paths one might use to justify the read. Removing the optional failed-get
+edge leaves the path from the final write through release and acquisition
+intact. The weaker graph already orders the accesses. The recovery program
+therefore has a definite explanation for the value 42 even while the failed
+get's normative ordering remains open.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,
+ ev/.style={font=\small,inner sep=2pt},
+ edge/.style={->,>=stealth,semithick,color=inkblue},
+ ann/.style={font=\footnotesize,fill=white,inner sep=2pt}]
+\node[font=\small\bfseries] at (0,.63) {Child};
+\node[font=\small\bfseries] at (6.3,.63) {Parent};
+\node[ev] (w) at (0,0) {write 42};
+\node[ev] (u) at (0,-.82) {release \(m\)};
+\node[ev] (p) at (0,-1.64) {publish \(\raiseX(\xi)\)};
+\node[ev] (r) at (6.3,0) {read 42};
+\node[ev] (a) at (6.3,-.82) {acquire \(m\)};
+\node[ev] (g) at (6.3,-1.64) {get raises \(\xi\)};
+\draw[edge] (w) -- (u); \draw[edge] (u) -- (p);
+\draw[edge] (g) -- (a); \draw[edge] (a) -- (r);
+\draw[edge] (u) -- node[ann,above]{both orderings} (a);
+\draw[edge,dashed] (p) -- node[ann,above]{only when \(\delta=1\)} (g);
+\end{tikzpicture}
+\caption{Selected events of shared recovery. Arrows follow causal order.
+The two vertical chains are program order. The upper horizontal edge
+suffices to order the write and the read.}\label{fig:order}
+\Description{Two columns show the child writing, releasing, and publishing, and the parent observing failure, acquiring, and reading. A solid release-to-acquire edge connects the columns independently of a dashed publication-to-observation edge.}
+\end{figure}
+
+The regression checks the returned integer under two schedulers, the final
+object field, released mutex, failed-future identity, and single child
+failure record. The native observation is narrower. It records the
+returned integer and one diagnostic for this specific program on Cangjie
+1.0.5. The source fingerprint and result are available in the
+\source{tests/conformance/cangjie-1.0.5/shared-recovery.json}{observation record}.
+
+\section{From core terms to native observations}\label{sec:validation}
+
+The monomorphic Cangjie printer consumes a term together with signatures,
+class and structure layouts, and optional printing conventions. This
+metadata supplies information absent from the core. For instance, a field
+projection in the core carries a numeric index, while a Cangjie projection
+requires a field name. When a function parameter has type
+\code{Future<Future<ThreadBox>>}, carrying the payload type through each get
+lets the emitter recover the layout for a subsequent projection. A shadowing
+binder must hide earlier metadata associated with the same spelling.
+
+There are two printing interfaces. Compatibility printing preserves the
+upstream output on eight checked examples. Checked emission can reject a
+term or metadata and returns an \code{Except (List String) String}. Among
+its checks are unsupported constructs, duplicate declaration names, broken
+field layouts, and known non-future operands of get. A successful emission
+has passed the specified metadata checks. The compiler still decides native
+type checking, and the development has no semantics-preservation theorem
+for the emitter.
+
+Strict conjunction illustrates why a text comparison alone is insufficient.
+In the core, evaluating the right operand of \(\kw{false}\mathbin{\kw{and}}e\)
+can change a slot. Native short-circuit conjunction would omit that
+effect. Checked emission applies a two-argument function to both operands
+and uses conjunction on the resulting values. The native regression places
+an assignment in the right operand and observes it after the expression.
+Other obligations remain on the user of emitted code, including integer
+ranges and the validity of any opt-in raw bulk-copy rewrite.
+
+\paragraph{Evidence at the studied revision.}
+The Lean build uses 4.24.0 and bundled \code{Std}. Its assumption audit
+examines transitive dependencies of all declarations in the imported CJR
+library, including private declarations. The recorded audit covers 4,156
+declarations and permits only \code{propext}, \code{Quot.sound}, and
+\code{Classical.choice}. Separate voting audits check the application's
+theorems. The Lean regressions also compare the exact mergesort counts on
+364 short inputs and run 28 returning thread programs under round-robin and
+main-first scheduling. Two protected writers, for example, can produce
+either 1 or 2 according to which critical section runs last. The native
+harness accepts either member of that specified outcome set.
+
+The versioned native evidence targets Cangjie 1.0.5, \code{cjnative}, on
+AArch64 macOS. It covers 29 thread programs and three rejected captures,
+16 exception programs, 17 previously emitted core and library programs,
+and 11 probes of the target implementation. The thread harness compiles
+and runs the emitted entry point and, for returning programs, also calls
+the same generated function from an observation entry point. It compares
+the value and expected diagnostic count. Intentional races are exercised in
+the Lean runner. Neither executing an interleaving nor inspecting a runtime
+completion signal settles the memory-order guarantee of a language
+specification. The \source{docs/conformance/cangjie-1.0.5.md}{conformance
+register} records which claims come from a versioned manual, runtime
+source, an observed program, or a modelling decision.
+
+\section{Relation to prior work and scope}
+
+The direct antecedent is the monomorphic CJR language in Rocq. The pinned
+source and its printer fix a concrete point of comparison. A correspondence
+file records the upstream rule names, Lean clauses, and source fingerprints.
+The Lean account reconstructs operational semantics and develops executable
+applications. The upstream Iris program logic and its adequacy result
+belong to a separate proof development. Agreement of the two formalisations
+has not been mechanised across proof assistants~\cite{upstream,artifact}.
+
+The contextual presentation follows the tradition of describing control
+and state with evaluation contexts~\cite{fh}. Here a context has a second
+role as data returned by a deterministic program. The reconstruction lemma
+for \code{decompose} allows one proof to use induction over the program
+and another to use induction over the contextual derivation. With exceptions,
+ordinary plugging alone cannot determine what to do with a \(\kw{pop}\)
+frame. Returning reinstates the context around the value. Unwinding erases
+the slot and continues propagating the exception.
+
+The dynamic race analysis uses happens-before on observed events. FastTrack
+uses adaptive clock representations to make precise dynamic detection
+efficient~\cite{fasttrack}. The \CJR{} monitor instead retains the prefix
+so its backward search can be related directly to an inductive path and
+can return the exact conflicting accesses. This facilitates reasoning about
+two choices of synchronization edges. It leaves open an efficient refinement
+of the reference procedure and systematic exploration of alternative
+schedules. Atomics, condition variables, cancellation, native stack traces,
+runtime \code{Error}, and weak-memory executions are outside the model
+presented here. Extending the cost theorem to concurrent execution would
+require an account of scheduling and synchronization costs.
+
+\section{Conclusion}
+
+A useful test of an executable semantics is whether a small change in
+operational detail makes a detectable difference to a theorem. The
+empty-argument branches of merge change the exact reduction count.
+Replacing a handler by an ensure frame determines which exceptions a
+sibling clause can catch. Choosing which future observations supply ordering
+edges changes some race verdicts and provably leaves others alone.
+\CJR{} exposes each distinction at the level of reduction, connects it
+to an executable Lean function, and carries it through to a program whose
+result can be inspected. A refinement theorem for the emitter would let
+program contracts transfer to Cangjie. A cross-prover correspondence would
+relate the core derivations directly to the Rocq development. A versioned
+specification of failed-get ordering would decide which of the two trace
+predicates applies to that operation.
+
+\appendix
+\section{Reproducing the results}\label{sec:artifact}
+
+The studied implementation is \href{https://github.com/danghica/cjr-minus/tree/7475fd07abf951a94a5ad166ba00fb6010f3933a}{revision \code{7475fd0}}.
+From its repository root, the following commands check the proofs and
+regressions, compute the example budget, and print the recovery and race
+demonstrations. The pinned Lean toolchain is sufficient for these commands.
+\begin{lstlisting}
+sh scripts/check.sh
+lake exe estimate-mergesort 1000
+lake exe cjr --threads
+lake exe cjr --races
+lake exe cjr --emit thread_shared_recovery
+\end{lstlisting}
+With Cangjie 1.0.5 available, the additional commands below compile and
+execute the native comparisons. Set \code{CJC} to the compiler path when
+it is outside the search path.
+\begin{lstlisting}
+python3 tests/native_printer.py
+python3 tests/native_exceptions.py
+python3 tests/native_threads.py
+python3 tests/native_conformance.py
+(cd voting && python3 test_native.py)
+\end{lstlisting}
+For proof navigation, start with the
+\source{Cjr/Execution.lean}{derived evaluation rules} and
+\source{Cjr/LinkedList/MergeSort/Bounds.lean}{counted sort bounds} for the
+sequential results. The
+\source{Cjr/Exceptions/Properties.lean}{core projection},
+\source{Cjr/Concurrent/Invariants.lean}{world invariants},
+\source{Cjr/Concurrent/Race.lean}{path and detection equivalences}, and
+\source{Cjr/Concurrent/Properties.lean}{prefix and publication theorems}
+contain the main machine proofs. The
+\source{docs/conformance/concurrency-verification.md}{verification guide}
+links the individual examples and recorded measurements.
+
+\begin{thebibliography}{9}
+\bibitem{upstream}
+\emph{CJR core.} Rocq operational semantics and monomorphic printer.
+\href{https://github.com/danghica/cjr-core/tree/c663bd896f92d4646901786642af823c6a278bed}{Revision \code{c663bd8}}, files \code{theories/lang.v} and \code{cj_print.v}.
+
+\bibitem{lean}
+Leonardo de Moura and Sebastian Ullrich. 2021.
+The Lean 4 Theorem Prover and Programming Language.
+In \emph{International Conference on Automated Deduction (CADE-28)}, 625--635.
+\href{https://doi.org/10.1007/978-3-030-79876-5_37}{doi:10.1007/978-3-030-79876-5\_37}.
+
+\bibitem{lamport}
+Leslie Lamport. 1978. Time, Clocks, and the Ordering of Events in a
+Distributed System. \emph{Communications of the ACM} 21, 7, 558--565.
+\href{https://doi.org/10.1145/359545.359563}{doi:10.1145/359545.359563}.
+
+\bibitem{runtime}
+Cangjie Project. \emph{Cangjie Runtime}, release v1.0.5.
+\href{https://gitcode.com/Cangjie/cangjie_runtime/tree/v1.0.5}{Versioned runtime and standard library}.
+
+\bibitem{contract}
+Cangjie Project. \emph{Cangjie 1.0.5 Developer Guide and Standard Library}.
+\href{https://docs.cangjie-lang.cn/docs/1.0.5/dev-guide/source_zh_cn/error_handle/handle.html}{Exception handling},
+\href{https://docs.cangjie-lang.cn/docs/1.0.5/dev-guide/source_zh_cn/function/closure.html}{closures},
+and \href{https://docs.cangjie-lang.cn/docs/1.0.5/libs/std/sync/sync_package_overview.html}{synchronization overview}.
+See also the \source{docs/conformance/cangjie-1.0.5.md}{artifact's versioned evidence register}.
+
+\bibitem{artifact}
+\emph{\CJR{} operational semantics in Lean}.
+\href{https://github.com/danghica/cjr-minus/tree/7475fd07abf951a94a5ad166ba00fb6010f3933a}{Implementation, proofs, and validation records at revision \code{7475fd0}}.
+
+\bibitem{fh}
+Matthias Felleisen and Robert Hieb. 1992.
+The Revised Report on the Syntactic Theories of Sequential Control and State.
+\emph{Theoretical Computer Science} 103, 2, 235--271.
+\href{https://doi.org/10.1016/0304-3975(92)90014-7}{doi:10.1016/0304-3975(92)90014-7}.
+
+\bibitem{fasttrack}
+Cormac Flanagan and Stephen N. Freund. 2009.
+FastTrack: Efficient and Precise Dynamic Race Detection.
+In \emph{ACM SIGPLAN Conference on Programming Language Design and Implementation}, 121--133.
+\href{https://www.cs.williams.edu/~freund/papers/09-pldi.pdf}{Authors' copy}.
+\end{thebibliography}
+\end{document}
