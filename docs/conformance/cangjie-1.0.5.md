@@ -308,7 +308,7 @@ executables were missing when the first check was attempted. Lean 4.24.0 and Lak
 are now installed persistently under `~/.elan`, with shell startup configured to
 find them. The project still uses its unchanged `lean-toolchain` pin.
 
-Stages 1–6 are implemented. [Stage 6](checked-emission.md) covers checked emission and native comparisons. G1 remains open for normative failed-get ordering.
+Stages 1–7 are implemented. The [stage 7 verification guide](concurrency-verification.md) records the proof scope and runnable examples. [Stage 6](checked-emission.md) covers checked emission and native comparisons. G1 remains open for normative failed-get ordering.
 The [stage-2 report](sequential-exceptions.md) and [stage-3 report](threads-and-futures.md)
 record the exception and thread interfaces.
 

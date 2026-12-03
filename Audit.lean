@@ -1,4 +1,6 @@
 import Cjr
+import Lean.Util.CollectAxioms
+import Lean.Elab.Command
 
 #print axioms Cjr.baseStep_deterministic
 #print axioms Cjr.step_deterministic
@@ -154,3 +156,36 @@ import Cjr
 #print axioms Cjr.Concurrent.verdict_unresolved_iff
 #print axioms Cjr.Concurrent.checkedStep_sound
 #print axioms Cjr.Concurrent.runTrace_stops_before_error
+
+-- Stage 7: whole sequential executions, reachable identities and private state.
+#print axioms Cjr.Concurrent.sequential_done_embeds
+#print axioms Cjr.Concurrent.sequential_raised_embeds
+#print axioms Cjr.Concurrent.step_identityWF
+#print axioms Cjr.Concurrent.reachable_identityWF
+#print axioms Cjr.Concurrent.reachable_fresh
+#print axioms Cjr.Concurrent.single_thread_no_diagnostic
+
+
+#print axioms Cjr.Concurrent.runTrace_deadlock
+#print axioms Cjr.Concurrent.runTrace_stuck
+
+#print axioms Cjr.Concurrent.runWith_sequential_done
+#print axioms Cjr.Concurrent.runWith_sequential_raised
+#print axioms Cjr.Concurrent.run_sequential_done
+#print axioms Cjr.Concurrent.run_sequential_raised
+
+-- Include private and generated declarations from the library's modules.
+open Lean in
+run_cmd do
+  let env ← getEnv
+  let modules := env.header.moduleNames
+  let mut roots := #[]
+  for (name, _) in env.constants.toList do
+    if let some idx := env.getModuleIdxFor? name then
+      if (`Cjr).isPrefixOf modules[idx.toNat]! then
+        roots := roots.push name
+  let (_, result) := ((roots.forM CollectAxioms.collect).run env).run {}
+  let unexpected := result.axioms.filter (fun a => !#[``propext, ``Quot.sound, ``Classical.choice].contains a)
+  unless unexpected.isEmpty do
+    throwError "Unexpected proof assumptions in Cjr: {unexpected}"
+  logInfo m!"Audited {roots.size} Cjr declarations. Assumptions: {result.axioms}"

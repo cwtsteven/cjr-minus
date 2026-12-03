@@ -102,6 +102,19 @@ def racingWrites : Expr := .letE (some "box") (.new [] [int 0])
   (bindFuture "a" (.fieldStore (.var "box") 0 (int 1))
     (bindFuture "b" (.fieldStore (.var "box") 0 (int 2)) (.seq (getVar "a") (getVar "b"))))
 
+/-- The child publishes a failure after cleanup. The parent uses the same lock
+to read the shared value, independent of the ordering of a failed get. -/
+def sharedRecovery : Expr := Id.run do
+  let box := Expr.var "box"
+  let read := Expr.fieldLoad box 0
+  let update := Expr.seq (.fieldStore box 0 (int 40)) (.throwE (.var "original"))
+  let cleanup := Expr.fieldStore box 0 (.binOp .plus read (int 2))
+  let child := guarded (.tryE update [] (some cleanup))
+  let recover := guarded (.ifE (.binOp .refEq (.var "caught") (.var "original")) read (int 0))
+  return withMutex (.letE (some "box") (.new [] [int 0]) (.letE (some "original") first
+    (bindFuture "failed" child (.tryE (.seq (getVar "failed") (int 0))
+      [.handler ["FirstException"] (some "caught") recover] none))))
+
 def programs : List (String × Expr × Int × Nat) :=
   [("spawn_get", basic, 42, 0), ("repeat_get", repeated, 84, 0), ("nested_spawn", nested, 42, 0),
    ("multiple_waiters", multipleWaiters, 42, 0), ("independent_threads", independent, 42, 0),
@@ -110,7 +123,7 @@ def programs : List (String × Expr × Int × Nat) :=
    ("immutable_closure", immutableClosure, 42, 0), ("returned_closure", returnedClosure, 42, 0),
    ("returned_object", returnedObject, 42, 0), ("get_operand_effect", operandEffect, 43, 0),
    ("get_operand_throw", operandThrow, 7, 0), ("main_exit", mainExit, 7, 0),
-   ("distinct_futures", distinctFutures, 42, 0)]
+   ("distinct_futures", distinctFutures, 42, 0), ("shared_recovery", sharedRecovery, 42, 1)]
 
 def sourceProgram (body : Expr) : Cangjie.Prog :=
   {exceptionTypes := declarations,

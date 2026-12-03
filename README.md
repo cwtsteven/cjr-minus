@@ -104,10 +104,13 @@ checks the Lean examples and emits sixteen programs; `python3 tests/native_excep
 compares their results with native Cangjie 1.0.5. The eleven stage-1 native probes
 remain available through `python3 tests/native_conformance.py`.
 Run `lake exe cjr --threads` for thread demonstrations. `lake exe test-threads`
-checks 27 returning programs under two schedulers and emits the native cases.
-`python3 tests/native_threads.py` checks 28 native programs and three capture
+checks 28 returning programs under two schedulers and emits the native cases.
+`python3 tests/native_threads.py` checks 29 native programs and three capture
 rejections. See the [stage 6 emission and native comparison report](docs/conformance/checked-emission.md). Run `lake exe cjr --races` for a diagnostic showing both conflicting accesses,
 and `lake exe test-races` for the [stage 5 checks and failed-get ordering policy](docs/conformance/race-detection.md).
+
+The [stage 7 verification guide](docs/conformance/concurrency-verification.md) links the proofs,
+commands and shared recovery example.
 
 ## Verification scope
 
@@ -118,9 +121,8 @@ Iris program logic, adequacy theorem, generic libraries, the generic-source lang
 upstream well-formedness preservation lemmas. Source correspondence is pinned
 and reviewable; it is not itself a cross-prover equivalence proof.
 
-The audit reports only Lean's standard logical axioms (`propext`, and
-`Quot.sound` for some heap and list proofs); no theorem depends on
-`sorryAx` or an added axiom. The contextual soundness theorem is one-way: this
+The library audit permits Lean's standard logical axioms `propext`, `Quot.sound`
+and `Classical.choice`, and fails on admitted proofs or added axioms. The contextual soundness theorem is one-way: this
 version does not separately prove contextual reduction complete for `step`.
 
 ## Cangjie printer

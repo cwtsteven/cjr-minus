@@ -1,0 +1,14 @@
+{
+  "compiler": "Cangjie Compiler: 1.0.5 (cjnative)\nTarget: aarch64-apple-darwin",
+  "case": {
+    "name": "shared_recovery",
+    "outcome": "done",
+    "run_exit": 0,
+    "diagnostics": 1,
+    "emitted_source_sha256": "866d1d7491512940758d750e66e9f935c4308a005819e18b5c94f198300c4844",
+    "permitted": [
+      42
+    ],
+    "observed": 42
+  }
+}

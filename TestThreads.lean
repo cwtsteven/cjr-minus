@@ -66,6 +66,17 @@ def main (args : List String) : IO Unit := do
       {fns := [{name := "wrongArity", body := unit, ret := "Future<Future<Int64, Bool>>"}]},
       {fns := [{name := "badFuture", body := unit, ret := "Future<>"}]}] do
     check "invalid concurrency metadata rejected" (Cangjie.emit p).isOk.not
+  for scheduler in [roundRobin, mainFirst] do
+    check "shared recovery publishes the original exception after cleanup"
+      (match runWith scheduler 1000 sharedRecovery initial with
+       | .done (.lit (.int 42)) w =>
+         match w.failures, w.futures.lookup ⟨1⟩ with
+         | [(child, original)], some ⟨producer, some (.raised published)⟩ =>
+           child == producer && original == published &&
+           w.state.exceptions.lookup original == some "FirstException" &&
+           w.mutexes.lookup ⟨0⟩ == some .unlocked && w.state.obj.lookup (⟨0⟩, 0) == some (.lit (.int 42))
+         | _, _ => false
+       | _ => false)
   let lockCycle := Expr.letE (some "m") .mutexNew
     (.lockE (.var "m") (some (.seq
       (.tryE (.lockE (.var "m") (some (.throwE first))) [.handler [] none unit] none)
