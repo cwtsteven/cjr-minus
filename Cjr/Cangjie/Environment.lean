@@ -63,10 +63,20 @@ def findBody (env : Env) (b : Expr) : Option Fn := env.fns.find? (·.body == b)
 def findName (env : Env) (n : String) : Option Fn := env.fns.find? (·.name == n)
 def findClosed (env : Env) (e : Expr) : Option Fn :=
   env.fns.find? (fun k => k.arg.isNone && k.body == e)
-def withTy (env : Env) (x t : String) : Env := {env with ty := (x,t) :: env.ty}
+/-- A source binder hides every earlier interpretation of its name. -/
+def shadow (env : Env) (x : String) : Env :=
+  {env with
+    this := if env.this == some x then none else env.this
+    ty := env.ty.filter (fun p => p.1 != x)
+    aliases := env.aliases.filter (fun p => p.1 != x)
+    pack := env.pack.filter (fun p => p.1 != x)
+    futureClasses := env.futureClasses.filter (fun p => p.1 != x)
+    currentFn := env.currentFn.filter (fun p => p.1 != x)}
+
+def withTy (env : Env) (x t : String) : Env := {(shadow env x) with ty := (x,t) :: env.ty}
 def withTyOpt (env : Env) (x : String) (t : Option String) : Env := withTy env x (t.getD "")
-def withPack (env : Env) (x : String) (ss : List String) : Env := {env with pack := (x,ss) :: env.pack}
-def withAlias (env : Env) (x n : String) : Env := {env with aliases := (x,n) :: env.aliases}
+def withPack (env : Env) (x : String) (ss : List String) : Env := {(shadow env x) with pack := (x,ss) :: env.pack}
+def withAlias (env : Env) (x n : String) : Env := {(shadow env x) with aliases := (x,n) :: env.aliases}
 def withThis (env : Env) (r owner : Option String) : Env :=
   {env with this := r, ty := match r, owner with
     | some r, some c => (r,c) :: env.ty
@@ -101,50 +111,73 @@ def varClass (env : Env) (x : String) : Option String := do
 def withFutureClass (env : Env) (x : String) (payload : Option String) : Env :=
   {env with futureClasses := payload.toList.map (fun t => (x,t)) ++ env.futureClasses.filter (fun p => p.1 != x)}
 
+/-- Recover the component type from a native Future signature. -/
+def futurePayload (name : String) : Option String := do
+  let outer := name.trim
+  let start ← (outer.splitOn "<").head?
+  guard (start.trim == "Future" && outer.endsWith ">")
+  let payload := ((outer.drop (start.length + 1)).dropRight 1).trim
+  guard (!payload.isEmpty)
+  return payload
+
+private def commonResult (left right : Option String) : Option String :=
+  if left == some "Nothing" then right
+  else if right == some "Nothing" || left == right then left
+  else none
+
+def catchEnv (env : Env) (types : List String) : Binder → Env
+  | none => env
+  | some x => withTy env x (match types with | [name] => name | _ => "Exception")
+
 mutual
-def classOf (env : Env) : Expr → Option String
-  | .var x => varClass env x
+/-- Source type information used for layouts and concurrency operations.
+Unknown types are left for the native compiler to infer. -/
+def sourceType (env : Env) : Expr → Option String
+  | .var x => (assoc x env.ty).filter (!·.isEmpty) <|>
+      (assoc x env.futureClasses).map (fun t => "Future<" ++ t ++ ">")
+  | .val (.lit (.int _)) => some "Int64"
+  | .val (.lit (.bool _)) => some "Bool"
+  | .val (.lit .unit) | .unlockE _ | .lockE _ none => some "Unit"
   | .exceptionNew name => some name
-  | .lockE _ (some body) => classOf env body
-  | .get e => futureClass env e
-  | .seq _ e => classOf env e
+  | .mutexNew => some "Mutex"
+  | .spawn body => (sourceType env body).map (fun t => "Future<" ++ t ++ ">")
+  | .get e => (sourceType env e).bind futurePayload
+  | .throwE _ => some "Nothing"
+  | .lockE _ (some body) | .seq _ body => sourceType env body
+  | .tryE body handlers _ => commonResult (sourceType env body) (catchResult env handlers)
+  | .ifE _ yes no => commonResult (sourceType env yes) (sourceType env no)
   | .letE binder init body =>
     let env := match binder with
       | none => env
-      | some x => withFutureClass (withTyOpt env x (classOf env init)) x (futureClass env init)
-    classOf env body
+      | some x => withTyOpt env x (sourceType env init)
+    sourceType env body
+  | .varBind x init body => sourceType (withTyOpt env x (sourceType env init)) body
   | .new vs es => (declByArity env.cls (vs.length + es.length)).map Decl.name
   | .struct vs es => (declByArity env.sty (vs.length + es.length)).map Decl.name
   | .val (.struct vs) => (declByArity env.sty vs.length).map Decl.name
-  | .fieldLoad (.var y) i | .structLoad (.var y) i => fieldTy env (varClass env y) i
-  | .app (.recE _ _ b) _ | .app (.val (.recE _ _ b)) _ => do
-      let k ← findBody env b
-      let _ ← declByName (allDecls env) k.ret
-      return k.ret
-  | .app (.var x) _ => do
-      let ret ← match assoc x env.aliases with
-        | some n => (findName env n).map Fn.ret
-        | none => match env.currentFn with
-          | some (n,t) => if x == n then some t else none
-          | none => none
-      let _ ← declByName (allDecls env) ret
-      return ret
+  | .fieldLoad receiver i | .structLoad receiver i => do
+    let name ← sourceType env receiver
+    let d ← declByName (allDecls env) name
+    return (← d.fields[i]?).2
+  | .app (.recE _ _ b) _ | .app (.val (.recE _ _ b)) _ => (findBody env b).map Fn.ret
+  | .app (.var x) _ => match assoc x env.aliases with
+    | some n => (findName env n).map Fn.ret
+    | none => env.currentFn.bind (fun (n,t) => if x == n then some t else none)
   | _ => none
 termination_by structural e => e
 
-def futureClass (env : Env) : Expr → Option String
-  | .lockE _ (some body) => futureClass env body
-  | .spawn body => classOf env body
-  | .var x => assoc x env.futureClasses
-  | .seq _ e => futureClass env e
-  | .letE binder init body =>
-    let env := match binder with
-      | none => env
-      | some x => withFutureClass (withTyOpt env x (classOf env init)) x (futureClass env init)
-    futureClass env body
-  | _ => none
-termination_by structural e => e
+def catchResult (env : Env) : List Catch → Option String
+  | [] => some "Nothing"
+  | .handler types binder body :: rest =>
+    commonResult (sourceType (catchEnv env types binder) body) (catchResult env rest)
+termination_by structural handlers => handlers
 end
+
+def classOf (env : Env) (e : Expr) : Option String :=
+  (sourceType env e).filter (fun t => (declByName (allDecls env) t).isSome)
+
+def futureClass (env : Env) (e : Expr) : Option String :=
+  ((sourceType env e).bind futurePayload).filter (fun t => (declByName (allDecls env) t).isSome)
 
 def immediatePack (env : Env) (x : String) (e : Expr) : Bool :=
   let call := match e with | .letE _ a _ => a | _ => e

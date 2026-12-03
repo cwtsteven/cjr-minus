@@ -1,4 +1,4 @@
-import Cjr.Concurrent.Examples
+import Cjr.Concurrent.Emission
 import Cjr.Exceptions.Examples
 import Cjr.Examples
 import Lean.Data.Json
@@ -41,6 +41,31 @@ def main (args : List String) : IO Unit := do
     IO.FS.writeFile (outDir ++ "/" ++ name ++ ".cj") source
     manifest := manifest ++ [Json.mkObj [("name",toJson name),("expected",toJson expected),
       ("failures",toJson failures),("outcome",toJson "done")]]
+  for c in Emission.cases do
+    let mut observed := []
+    for scheduler in [roundRobin, mainFirst] do
+      match runWith scheduler 10000 c.body initial with
+      | .done (.lit (.int n)) w =>
+        check (c.name ++ " result") (c.permitted.contains n && w.failures.isEmpty)
+        observed := n :: observed
+      | outcome => throw (IO.userError s!"{c.name}: {repr outcome}")
+    check (c.name ++ " permitted schedules exercised") (c.permitted.all observed.contains)
+    let source ← match Cangjie.emit c.program with
+      | .ok source => pure source
+      | .error errors => throw (IO.userError s!"{c.name}: {errors}")
+    IO.FS.writeFile (outDir ++ "/" ++ c.name ++ ".cj") source
+    manifest := manifest ++ [Json.mkObj [("name",toJson c.name),("permitted",toJson c.permitted),
+      ("failures",toJson (0 : Nat)),("outcome",toJson "done")]]
+  for (name, term) in [
+      ("get on a mutex alias", Expr.letE (some "m") .mutexNew (.get (.var "m"))),
+      ("lock on a future", Expr.lockE (.spawn (int 1)) none),
+      ("throwing a mutex", Expr.throwE .mutexNew)] do
+    rejects name term
+  for p in [({classes := [⟨"Holder", [("f", "Future<Error>")]⟩]} : Cangjie.Prog),
+      {classes := [⟨"Mutex", []⟩]}, {exceptionTypes := [⟨"Future", "Exception"⟩]},
+      {fns := [{name := "wrongArity", body := unit, ret := "Future<Future<Int64, Bool>>"}]},
+      {fns := [{name := "badFuture", body := unit, ret := "Future<>"}]}] do
+    check "invalid concurrency metadata rejected" (Cangjie.emit p).isOk.not
   let lockCycle := Expr.letE (some "m") .mutexNew
     (.lockE (.var "m") (some (.seq
       (.tryE (.lockE (.var "m") (some (.throwE first))) [.handler [] none unit] none)
@@ -126,4 +151,4 @@ def main (args : List String) : IO Unit := do
       | _, _ => false)
   for (_,e,expected) in Cjr.Exceptions.Examples.programs do
     check "sequential exceptions preserved" (returns roundRobin e expected)
-  IO.println s!"Thread checks passed: {programs.length + mutexPrograms.length} programs under two schedulers, capture rejection, blocking, deadlock, failure identity, main exit, and sequential compatibility."
+  IO.println s!"Thread checks passed: {programs.length + mutexPrograms.length + Emission.cases.length} programs under two schedulers, capture rejection, blocking, deadlock, failure identity, main exit, and sequential compatibility."

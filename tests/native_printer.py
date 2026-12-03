@@ -48,6 +48,23 @@ def toolchain(work):
     return compiler, env
 
 
+MARKER = "An exception has occurred:"
+
+
+def compile_and_run(compiler, env, work, name, source, expected_exit, failures):
+    path, binary = work / f"{name}.cj", work / name
+    path.write_text(source)
+    compiled = subprocess.run([str(compiler), str(path), "-o", str(binary)],
+        cwd=work, env=env, capture_output=True, text=True, timeout=60)
+    if compiled.returncode:
+        raise RuntimeError(f"{name}: compile failed\n{compiled.stdout}{compiled.stderr}")
+    run = subprocess.run([str(binary)], cwd=work, env=env,
+        capture_output=True, text=True, timeout=10)
+    if run.returncode != expected_exit or run.stderr.count(MARKER) != failures or (not failures and run.stderr):
+        raise RuntimeError(f"{name}: unexpected outcome {run.returncode}\n{run.stdout}{run.stderr}")
+    return run.stdout
+
+
 ALLOC = "unsafe { CPointer<Int64>(calloc(UIntNative(1), UIntNative(8))) }"
 FREE = "unsafe { free(CPointer<Unit>(p)); free(CPointer<Unit>(q)) }"
 HARNESSES = {

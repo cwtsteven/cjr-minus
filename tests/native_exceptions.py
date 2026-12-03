@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 sys.dont_write_bytecode = True
-from native_printer import toolchain
+from native_printer import compile_and_run, toolchain
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -39,22 +39,13 @@ def main():
                 raise RuntimeError(f"Unsupported or malformed emitted source: {name}")
             assertion = ("\nmain(): Int64 {\n"
                          f"    if (runCase() == {expected}) {{ 0 }} else {{ 1 }}\n}}\n")
-            path = work / f"{name}.cj"
-            path.write_text(prefix + assertion)
-            binary = work / name
-            compiled = subprocess.run([str(compiler), str(path), "-o", str(binary)],
-                                      cwd=work, env=env, capture_output=True, text=True, timeout=60)
-            if compiled.returncode:
-                raise RuntimeError(f"{name}: compile failed\n{compiled.stdout}{compiled.stderr}")
-            executed = subprocess.run([str(binary)], cwd=work, env=env, capture_output=True,
-                                      text=True, timeout=10)
-            if executed.returncode or executed.stdout or executed.stderr:
-                raise RuntimeError(f"{name}: result mismatch, exit {executed.returncode}\n"
-                                   f"{executed.stdout}{executed.stderr}")
+            for suffix, text in [("", source), ("_assert", prefix + assertion)]:
+                if compile_and_run(compiler, env, work, name + suffix, text, 0, 0):
+                    raise RuntimeError(f"{name}: unexpected output")
             observations.append({"name": name, "expected": expected,
                 "emitted_source_sha256": hashlib.sha256(source.encode()).hexdigest(),
                 "asserted_source_sha256": hashlib.sha256((prefix + assertion).encode()).hexdigest(),
-                "compile_exit": compiled.returncode, "run_exit": executed.returncode})
+                "compile_exit": 0, "run_exit": 0})
             print(f"PASS {name}: native result agrees with Lean ({expected})", flush=True)
         if args.report:
             version = subprocess.check_output([str(compiler), "--version"], env=env, text=True).strip()

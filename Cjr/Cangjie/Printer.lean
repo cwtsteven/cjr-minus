@@ -31,6 +31,10 @@ def operandIndent (ind : String) (e : Expr) : String := if isBinOp e then ind el
 def asOperand (ind : String) (e : Expr) (text : String) : String :=
   if isBinOp e then paren text else asArg ind e text
 
+def checkedReceiver (env : Env) (e : Expr) (valid : String → Bool) (expected text : String) : String :=
+  if env.checked && (sourceType env e).any (fun t => t != "Nothing" && !valid t) then unsupported ("expected " ++ expected)
+  else text
+
 def optionTag (vs : List Val) (es : List Expr) : Option Bool :=
   match vs,es with
   | .lit (.bool b) :: _,_ => some b
@@ -82,7 +86,7 @@ def ex (env : Env) (ind : String) (e : Expr) : String :=
     | .recE f x body => match findBody env body with
       | some k => k.name
       | none => match f with
-        | none => "{ " ++ (if env.checked && x.isNone then "" else binderName x) ++ " => " ++ ex env ind body ++ " }"
+        | none => "{ " ++ (if env.checked && x.isNone then "" else binderName x) ++ " => " ++ ex (x.elim env (shadow env)) ind body ++ " }"
         | some _ => unsupported "recursive closure"
     | .app f a =>
       let k := callTarget env f
@@ -114,13 +118,13 @@ def ex (env : Env) (ind : String) (e : Expr) : String :=
             ex (withTy env x d.name) ind e₂
         | none => ex (withPack env x (exvs env ind vs ++ exargs env ind es)) ind e₂
       | _ => "let " ++ sanitize x ++ " = " ++ asArg ind e₁ (ex env (argIndent ind e₁) e₁) ++
-          nl ++ ind ++ ex (withFutureClass (withTyOpt env x (classOf env e₁)) x (futureClass env e₁)) ind e₂
+          nl ++ ind ++ ex (withTyOpt env x (sourceType env e₁)) ind e₂
     | .letE none a b | .seq a b => ex env ind a ++ nl ++ ind ++ ex env ind b
     | .varBind x a b =>
       if env.bulkCopy && x == "i" && a == .val (.lit (.int 0)) && bulkCopyLoop env.copyRules b
       then copySource env ind
       else "var " ++ sanitize x ++ " = " ++ asArg ind a (ex env (argIndent ind a) a) ++
-        nl ++ ind ++ ex (withFutureClass (withTyOpt env x (classOf env a)) x (futureClass env a)) ind b
+        nl ++ ind ++ ex (withTyOpt env x (sourceType env a)) ind b
     | .assign x a => varName env x ++ " = " ++ asArg ind a (ex env (argIndent ind a) a)
     | .ifE c a b =>
       if simple a && simple b then
@@ -192,12 +196,12 @@ def ex (env : Env) (ind : String) (e : Expr) : String :=
     | .exceptionNew name => name ++ "()"
     | .spawn body => "spawn { =>\n" ++ ind2 ++ ex env ind2 body ++ nl ++ ind ++ "}"
     | .mutexNew => "Mutex()"
-    | .lockE m none => paren (asArg ind m (ex env (argIndent ind m) m)) ++ ".lock()"
-    | .unlockE m => paren (asArg ind m (ex env (argIndent ind m) m)) ++ ".unlock()"
-    | .lockE m (some body) => "synchronized(" ++ asArg ind m (ex env (argIndent ind m) m) ++
+    | .lockE m none => checkedReceiver env m (· == "Mutex") "Mutex" <| paren (asArg ind m (ex env (argIndent ind m) m)) ++ ".lock()"
+    | .unlockE m => checkedReceiver env m (· == "Mutex") "Mutex" <| paren (asArg ind m (ex env (argIndent ind m) m)) ++ ".unlock()"
+    | .lockE m (some body) => checkedReceiver env m (· == "Mutex") "Mutex" <| "synchronized(" ++ asArg ind m (ex env (argIndent ind m) m) ++
         ") {" ++ nl ++ ind2 ++ ex env ind2 body ++ nl ++ ind ++ "}"
-    | .get future => paren (asArg ind future (ex env (argIndent ind future) future)) ++ ".get()"
-    | .throwE operand => "throw " ++ asArg ind operand (ex env (argIndent ind operand) operand)
+    | .get future => checkedReceiver env future (fun t => (futurePayload t).isSome) "Future" <| paren (asArg ind future (ex env (argIndent ind future) future)) ++ ".get()"
+    | .throwE operand => checkedReceiver env operand (Exceptions.knownType env.exceptionTypes) "Exception" <| "throw " ++ asArg ind operand (ex env (argIndent ind operand) operand)
     | .tryE body hs cleanup => "try {\n" ++ ind2 ++ ex env ind2 body ++ nl ++ ind ++ "}" ++
         excatches env ind hs ++ excleanup env ind cleanup
     | .pop _ _ | .stackLoad _ | .stackAssign _ _ | .stackFieldStore _ _ _ => unsupported "stack form"
@@ -209,7 +213,7 @@ def exv (env : Env) (ind : String) (v : Val) : String :=
   | .recE f x body => match findBody env body with
     | some k => k.name
     | none => match f with
-      | none => "{ " ++ (if env.checked && x.isNone then "" else binderName x) ++ " => " ++ ex env ind body ++ " }"
+      | none => "{ " ++ (if env.checked && x.isNone then "" else binderName x) ++ " => " ++ ex (x.elim env (shadow env)) ind body ++ " }"
       | some _ => unsupported "recursive closure"
   | .struct vs =>
     let args := exvs env ind vs
@@ -250,12 +254,7 @@ def excatches (env : Env) (ind : String) (hs : List Catch) : String :=
   | .handler ts binder body :: hs =>
     let pattern := if ts.isEmpty && binder.isNone then "_"
       else binderName binder ++ ": " ++ (if ts.isEmpty then "Exception" else String.intercalate " | " ts)
-    let localEnv := match binder with
-      | none => env
-      | some x => {env with
-          aliases := env.aliases.filter (fun p => p.1 != x)
-          pack := env.pack.filter (fun p => p.1 != x)
-          this := if env.this == some x then none else env.this}
+    let localEnv := catchEnv env ts binder
     " catch (" ++ pattern ++ ") {\n" ++ ind ++ "    " ++ ex localEnv (ind ++ "    ") body ++
       nl ++ ind ++ "}" ++ excatches env ind hs
 termination_by sizeOf hs

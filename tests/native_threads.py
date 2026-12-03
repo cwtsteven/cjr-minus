@@ -13,10 +13,9 @@ import sys
 import tempfile
 
 sys.dont_write_bytecode = True
-from native_printer import toolchain
+from native_printer import compile_and_run, toolchain
 
 ROOT = Path(__file__).resolve().parents[1]
-MARKER = "An exception has occurred:"
 
 
 def main():
@@ -36,34 +35,25 @@ def main():
             if not name.replace("_", "").isalnum() or case["outcome"] not in ("done", "raised"):
                 raise RuntimeError(f"Invalid manifest entry: {case!r}")
             emitted = (args.source_dir / f"{name}.cj").read_text()
-            source = emitted
             expected_exit = 1 if case["outcome"] == "raised" else 0
+            if compile_and_run(compiler, env, work, name, emitted, expected_exit, case["failures"]):
+                raise RuntimeError(f"{name}: unexpected output from emitted main")
+            observation = {"name": name, "outcome": case["outcome"], "run_exit": expected_exit,
+                "diagnostics": case["failures"],
+                "emitted_source_sha256": hashlib.sha256(emitted.encode()).hexdigest()}
             if case["outcome"] == "done":
-                if not isinstance(case["expected"], int):
-                    raise RuntimeError(f"Invalid integer result: {case!r}")
-                prefix, marker, _ = source.rpartition("\nmain(): Unit {")
+                permitted = case.get("permitted", [case.get("expected")])
+                if not isinstance(permitted, list) or not permitted or any(type(n) is not int for n in permitted):
+                    raise RuntimeError(f"Invalid permitted outcomes: {case!r}")
+                prefix, marker, _ = emitted.rpartition("\nmain(): Unit {")
                 if not marker:
                     raise RuntimeError(f"No emitted main: {name}")
-                source = prefix + ("\nmain(): Int64 {\n"
-                    f"    if (runCase() == {case['expected']}) {{ 0 }} else {{ 1 }}\n}}\n")
-            path, binary = work / f"{name}.cj", work / name
-            path.write_text(source)
-            compiled = subprocess.run([str(compiler), str(path), "-o", str(binary)],
-                cwd=work, env=env, capture_output=True, text=True, timeout=60)
-            if compiled.returncode:
-                raise RuntimeError(f"{name}: compile failed\n{compiled.stdout}{compiled.stderr}")
-            executed = subprocess.run([str(binary)], cwd=work, env=env,
-                capture_output=True, text=True, timeout=10)
-            if executed.returncode != expected_exit or executed.stdout:
-                raise RuntimeError(f"{name}: unexpected outcome {executed.returncode}\n"
-                    f"{executed.stdout}{executed.stderr}")
-            if executed.stderr.count(MARKER) != case["failures"] or (not case["failures"] and executed.stderr):
-                raise RuntimeError(f"{name}: unexpected failure diagnostics\n{executed.stderr}")
-            observations.append({"name": name, "outcome": case["outcome"],
-                "expected": case.get("expected"), "run_exit": executed.returncode,
-                "diagnostics": executed.stderr.count(MARKER),
-                "emitted_source_sha256": hashlib.sha256(emitted.encode()).hexdigest(),
-                "asserted_source_sha256": hashlib.sha256(source.encode()).hexdigest()})
+                observed_source = prefix + "\nmain(): Unit { println(runCase()) }\n"
+                output = compile_and_run(compiler, env, work, name + "_result", observed_source, 0, case["failures"])
+                if output not in [f"{n}\n" for n in permitted]:
+                    raise RuntimeError(f"{name}: got {output!r}, permitted {permitted}")
+                observation.update(permitted=permitted, observed=int(output))
+            observations.append(observation)
             print(f"PASS {name}: native outcome agrees with Lean", flush=True)
         for name in ("reject_capture", "reject_transitive", "reject_nested"):
             source = (args.source_dir / f"{name}.cj").read_text()

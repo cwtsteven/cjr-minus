@@ -45,6 +45,7 @@ def checkExceptions (ds : List ExceptionDecl) (e : Expr) : List String :=
 termination_by sizeOf e
 def checkExceptionVal (ds : List ExceptionDecl) (v : Val) : List String :=
   match v with
+  | .lit (.mutex _) | .lit (.future _) | .lit (.exception _) => ["runtime handle in source term"]
   | .lit _ => []
   | .recE _ _ e => checkExceptions ds e
   | .struct vs => checkExceptionVals ds vs
@@ -75,23 +76,53 @@ def checkExceptionCleanup (ds : List ExceptionDecl) (cleanup : Option Expr) : Li
 termination_by sizeOf cleanup
 end
 
+private def reservedConcurrencyName (name : String) : Bool :=
+  ["Mutex", "Future", Exceptions.illegalSynchronization].contains name
+
+/-- Inspect a Future's argument list up to its matching closing bracket. Commas
+in nested generic and tuple types belong to the payload. -/
+private def singlePayload : List String → Nat → Bool → Bool
+  | [], _, _ => false
+  | ">" :: _, 0, seen => seen
+  | "," :: _, 0, _ => false
+  | token :: rest, depth, _ =>
+    if ["<", "(", "["].contains token then singlePayload rest (depth + 1) true
+    else if [">", ")", "]"].contains token then depth > 0 && singlePayload rest (depth - 1) true
+    else singlePayload rest depth true
+
+private def validFutureArguments : List String → Bool
+  | [] => true
+  | "Future" :: tail => match tail with
+    | "<" :: more => singlePayload more 0 false && validFutureArguments more
+    | _ => false
+  | _ :: tail => validFutureArguments tail
+
+private def checkSourceType (name : String) : List String :=
+  let spaced := ["<", ">", ",", "(", ")", "[", "]", "?", ":"].foldl
+    (fun (s : String) token => s.replace token (" " ++ token ++ " ")) (name.replace "->" " → ")
+  let tokens := (spaced.split Char.isWhitespace).filter (!·.isEmpty)
+  if tokens.contains "Error" then ["runtime Error is outside the exception fragment"]
+  else if !validFutureArguments tokens then ["Future requires one payload type: " ++ name]
+  else []
+
 def checkProg (p : Prog) : List String := Id.run do
   let mut errors := duplicates (((p.classes ++ p.structs).map Decl.name) ++ p.exceptionTypes.map (·.name))
   if !Exceptions.validDeclarations p.exceptionTypes then
     errors := errors ++ ["invalid exception hierarchy: names must be distinct and rooted at Exception"]
   for d in p.exceptionTypes do
-    if d.name == "_" || !identifier d.name || !identifier d.parent then
+    if reservedConcurrencyName d.name || d.name == "_" || !identifier d.name || !identifier d.parent then
       errors := errors ++ ["invalid exception declaration: " ++ d.name]
   errors := errors ++ checkExceptions p.exceptionTypes p.main
   errors := errors ++ Concurrent.Captures.check p.main
   errors := errors ++ duplicates (p.fns.map (fun k => (k.owner.getD "") ++ "." ++ k.name))
   for d in p.classes ++ p.structs do
-    if d.name == "Exception" || d.name == "Error" || d.name == Exceptions.illegalSynchronization then
-      errors := errors ++ ["layout shadows a reserved exception root: " ++ d.name]
+    if d.name == "Exception" || d.name == "Error" || reservedConcurrencyName d.name then
+      errors := errors ++ ["layout shadows a built-in type: " ++ d.name]
     if !identifier d.name then errors := errors ++ ["invalid layout name: " ++ d.name]
     errors := errors ++ duplicates (d.fields.map Prod.fst)
     for (f,t) in d.fields do
       if !identifier f then errors := errors ++ ["invalid field name: " ++ f]
+      errors := errors ++ checkSourceType t
       if t.isEmpty then errors := errors ++ ["empty field type: " ++ d.name ++ "." ++ f]
   errors := errors ++ duplicates (p.nativeOptions.map Prod.fst)
   for (name,payload) in p.nativeOptions do
@@ -107,7 +138,9 @@ def checkProg (p : Prog) : List String := Id.run do
   for k in p.fns do
     errors := errors ++ checkExceptions p.exceptionTypes k.body
     errors := errors ++ Concurrent.Captures.check k.body
-    if k.ret == "Error" || k.tys.contains "Error" then errors := errors ++ ["runtime Error is outside the exception fragment"]
+    errors := errors ++ (k.ret :: k.tys).flatMap checkSourceType
+    if k.owner.isNone && reservedConcurrencyName k.name then
+      errors := errors ++ ["function shadows a built-in type: " ++ k.name]
     if !identifier k.name then errors := errors ++ ["invalid function name: " ++ k.name]
     if k.ret.isEmpty || k.tys.any String.isEmpty then errors := errors ++ ["empty signature type: " ++ k.name]
     let (recv,ps,_) := fnParts k

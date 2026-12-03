@@ -18,6 +18,8 @@ def printablePrograms : List (String × Cjr.Cangjie.Prog) :=
   Cjr.Exceptions.Examples.programs.map (fun (name,body,_) => ("exception_" ++ name, Cjr.Exceptions.Examples.sourceProgram body))
   ++ (Cjr.Concurrent.Examples.programs ++ Cjr.Concurrent.Examples.mutexPrograms).map (fun (name,body,_,_) => ("thread_" ++ name, Cjr.Concurrent.Examples.sourceProgram body))
 
+  ++ Cjr.Concurrent.Emission.cases.map (fun c => ("thread_" ++ c.name, c.program))
+
 /-- Emit a complete named sample to stdout or a .cj file. -/
 def main (args : List String) : IO Unit := do
   match args with
