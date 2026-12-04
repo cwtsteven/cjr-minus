@@ -1,0 +1,102 @@
+{
+  "compiler": "Cangjie Compiler: 1.0.5 (cjnative)\nTarget: aarch64-apple-darwin",
+  "cases": [
+    {
+      "case": "tickets_atomic",
+      "sha256": "4ebf110143a6b5bf3fc8d825c8e483a3f29d6ff559faf35018b419c9256e3976",
+      "compiled": true,
+      "original_main": "exit_0",
+      "observer_calls": 1000,
+      "values": {
+        "0,1,2": 86,
+        "1,0,2": 914
+      },
+      "timeouts": 0,
+      "child_diagnostics_per_completed_call": 0
+    },
+    {
+      "case": "tickets_split_lock",
+      "sha256": "72ab16fbc7224237c78732d06b8f2aefd832f4ccf9cb6d58005e7e302c60e581",
+      "compiled": true,
+      "controlled_probe": {
+        "values": [
+          "0,0,1"
+        ]
+      },
+      "original_main": "exit_0",
+      "observer_calls": 1000,
+      "values": {
+        "0,1,2": 67,
+        "1,0,2": 933
+      },
+      "timeouts": 0,
+      "child_diagnostics_per_completed_call": 0
+    },
+    {
+      "case": "sum_joined",
+      "sha256": "7853c10f7752e3e0accad21ede9e8a7bf35b8bef9759a94ad4256eaba9f05e32",
+      "compiled": true,
+      "original_main": "exit_0",
+      "observer_calls": 1000,
+      "values": {
+        "10": 1000
+      },
+      "timeouts": 0,
+      "child_diagnostics_per_completed_call": 0
+    },
+    {
+      "case": "sum_early_read",
+      "sha256": "13d644f62e767ac7d0bfd03d9edfdcbd132ca61fc9408666d472da5e86bb9b4d",
+      "compiled": true,
+      "controlled_probe": {
+        "values": [
+          "3"
+        ]
+      },
+      "original_main": "compile_only"
+    },
+    {
+      "case": "transfer_ordered",
+      "sha256": "b3e203b9eacc5da19a383f5b99ca6d39923ade13febdc38ea0d0b342f49277ed",
+      "compiled": true,
+      "original_main": "exit_0",
+      "observer_calls": 1000,
+      "values": {
+        "8,12": 1000
+      },
+      "timeouts": 0,
+      "child_diagnostics_per_completed_call": 0
+    },
+    {
+      "case": "transfer_source_first",
+      "sha256": "ad61a27d0cf2a0c2f4931a0f73e1b206fb74e5de28a30aa5ed8e85b3f03471b7",
+      "compiled": true,
+      "controlled_probe": {
+        "markers": [
+          "a-holds-lockA",
+          "b-holds-lockB"
+        ],
+        "timeout_seconds": 5
+      },
+      "original_main": "exit_0",
+      "observer_calls": 12,
+      "values": {
+        "8,12": 12
+      },
+      "timeouts": 0,
+      "child_diagnostics_per_completed_call": 0
+    },
+    {
+      "case": "shared_recovery",
+      "sha256": "866d1d7491512940758d750e66e9f935c4308a005819e18b5c94f198300c4844",
+      "compiled": true,
+      "original_main": "exit_0",
+      "observer_calls": 1,
+      "values": {
+        "42": 1
+      },
+      "timeouts": 0,
+      "child_diagnostics_per_completed_call": 1
+    }
+  ]
+}

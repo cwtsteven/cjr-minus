@@ -17,7 +17,7 @@ for unknown source types remain the native compiler's responsibility.
 
 ## Executable comparisons
 
-Five [stage 6 examples](../../Cjr/Concurrent/Emission.lean) are available through
+Five [stage 6 examples](../../Cjr/Concurrent/Examples/Emission.lean) are available through
 `lake exe cjr --emit thread_NAME`.
 
 - `nested_future_parameter` passes a nested future across a typed function boundary and reads the resulting object's field.

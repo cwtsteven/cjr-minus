@@ -1,20 +1,9 @@
 import Cjr.Concurrent.Examples
 
 open Cjr Cjr.Concurrent
-open Cjr.Exceptions.Examples (int unit first initial)
-open Cjr.Concurrent.Examples (bindFuture getVar)
+open Cjr.Exceptions.Examples (int unit initial)
+open Cjr.Concurrent.Examples.Memory
 
-private def box := Expr.var "box"
-private def withBox (e : Expr) := Expr.letE (some "box") (.new [] [int 0, int 0]) e
-private def readAt (i : Nat) := Expr.fieldLoad box i
-private def writeAt (i : Nat) (n : Int) := Expr.fieldStore box i (int n)
-private def siblings (a b : Expr) :=
-  bindFuture "a" a (bindFuture "b" b (.seq (getVar "a") (.seq (getVar "b") unit)))
-private def raw := Expr.var "raw"
-private def offset := Expr.offset raw (int 1)
-private def withRaw (body : Expr) := Expr.letE (some "raw") (.alloc (int 2)) body
-private def withLock (name : String) (body : Expr) := Expr.letE (some name) .mutexNew body
-private def guarded (name : String) (body : Expr) := Expr.lockE (.var name) (some body)
 private def execute (e : Expr) := runWith mainFirst 5000 e initial
 
 private def check (name : String) (ok : Bool) : IO Unit :=
@@ -49,22 +38,19 @@ def main : IO Unit := do
     (siblings (guarded "m" (writeAt 0 1)) (guarded "n" (readAt 0)))))) cell .write .read)
   check "transitive get then spawn" (finished (withBox
     (.seq (.get (.spawn (writeAt 0 1))) (.get (.spawn (readAt 0))))))
-  let failed := Expr.seq (writeAt 0 1) (.throwE first)
-  let afterFailure := fun child handler => bindFuture "f" child
-    (.tryE (getVar "f") [.handler [] none handler] none)
   check "failed get alone leaves ordering unresolved"
-    (match execute (withBox (afterFailure failed (readAt 0))) with
+    (match execute failedGetRead with
      | .diagnostic (.unresolvedOrdering err) _ => decide (err.second.cell = cell)
      | _ => false)
   check "exceptional unlock supplies independent ordering" (finished (withBox
-    (withLock "m" (afterFailure (guarded "m" failed) (guarded "m" (readAt 0))))))
+    (withLock "m" (afterFailure (guarded "m" failedWrite) (guarded "m" (readAt 0))))))
   check "pointer alias" (reports (withRaw (siblings (.store offset (int 1))
     (.load (.offset raw (int 1))))) (.raw 1) .write .read)
   check "distinct raw cells" (finished (withRaw (siblings (.store raw (int 1)) (.load offset))))
   check "unordered read then free" (reports (withRaw (siblings (.load offset) (.free raw)))
     (.raw 1) .read .deallocate)
   check "unordered free then read of interior cell"
-    (reports (withRaw (siblings (.free raw) (.load offset))) (.raw 1) .deallocate .read)
+    (reports freeRead (.raw 1) .deallocate .read)
   check "ordered use after free is invalid memory"
     (match execute (withRaw (.seq (.get (.spawn (.free raw))) (.load offset))) with
      | .diagnostic (.invalidMemory _ 1 .read) _ => true | _ => false)
@@ -81,7 +67,7 @@ def main : IO Unit := do
   check "raw invalid address" (match execute (.load (.val (.lit (.ptr 99)))) with
     | .diagnostic (.invalidMemory _ 99 .read) _ => true | _ => false)
   check "failed get without conflicting accesses is allowed"
-    (finished (withBox (afterFailure failed (readAt 1))))
+    (finished (withBox (afterFailure failedWrite (readAt 1))))
   check "fresh allocation after free" (finished (withRaw (.seq (.get (.spawn (.free raw)))
     (.letE (some "new") (.alloc (int 1)) (.load (.var "new"))))))
   check "stack whole/field overlap; separate fields and thread stacks"

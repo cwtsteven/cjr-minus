@@ -1,4 +1,4 @@
-import Cjr.Concurrent.Emission
+import Cjr.Concurrent.Examples
 import Cjr.Exceptions.Examples
 import Cjr.Examples
 import Lean.Data.Json
@@ -25,7 +25,45 @@ private def driveMain : Nat → World → World
     | none => w
     | some next => driveMain n next
 
+private def tuple (ns : List Int) : Val := .struct (ns.map (fun n => .lit (.int n)))
+
+private def checkLitmus : IO Unit := do
+  for scheduler in [mainFirst, roundRobin] do
+    check "atomic tickets are distinct and the counter reaches two"
+      (match runWith scheduler 2000 Tickets.atomic initial with
+       | .done v _ => v == tuple [0, 1, 2] || v == tuple [1, 0, 2]
+       | _ => false)
+    check "parallel sum after both joins" (returns scheduler ParallelSum.joined 10)
+    check "ordered transfers return both final balances"
+      (match runWith scheduler 2000 Transfer.ordered initial with
+       | .done v _ => v == tuple [8, 12]
+       | _ => false)
+  let duplicate ← IO.ofExcept Witnesses.duplicateTickets
+  check "split lock gives two zero tickets and a counter of one"
+    (match duplicate with | .done v _ => v == tuple [0, 0, 1] | _ => false)
+  let early ← IO.ofExcept Witnesses.unjoinedRead
+  check "unjoined read races with the right worker's completed write"
+    (match early with
+     | .diagnostic (.raceError err) w =>
+       let cell := Race.Cell.object ⟨0⟩ 1
+       decide (err.first = ⟨cell, .write⟩ ∧ err.second = ⟨cell, .read⟩ ∧
+         err.prior.thread = ⟨2⟩ ∧ err.attempted.thread = ⟨0⟩) &&
+         w.state.obj.lookup (⟨0⟩, 1) == some (.lit (.int 7))
+     | _ => false)
+  let cycle ← IO.ofExcept Witnesses.oppositeLocks
+  check "opposite transfers deadlock with each worker waiting for its peer's lock"
+    (match cycle with
+     | .deadlock w =>
+       (w.threads.lookup ⟨0⟩).any (fun t => t.status == .waiting ⟨1⟩) &&
+       (w.threads.lookup ⟨1⟩).any (fun t => t.status == .waitingMutex ⟨1⟩) &&
+       (w.threads.lookup ⟨2⟩).any (fun t => t.status == .waitingMutex ⟨0⟩) &&
+       w.mutexes.lookup ⟨0⟩ == some (.held ⟨1⟩ 0) &&
+       w.mutexes.lookup ⟨1⟩ == some (.held ⟨2⟩ 0)
+     | _ => false)
+  IO.println "Concurrency litmus checks passed: tickets, parallel sum, transfers, and all three witness schedules."
+
 def main (args : List String) : IO Unit := do
+  checkLitmus
   let outDir := args.headD ".lake/thread-output"
   IO.FS.createDirAll outDir
   let mut manifest : List Json := []
