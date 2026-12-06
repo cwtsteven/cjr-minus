@@ -2,10 +2,18 @@ import Cjr.Concurrent.Examples
 import Cjr.Exceptions.Examples
 import Cjr.Examples
 import Lean.Data.Json
-open Cjr Lean
+open Cjr
+open Lean (Json toJson)
 open Cjr.Concurrent
 open Cjr.Concurrent.Examples
 open Cjr.Exceptions.Examples (int unit first initial declarations)
+
+-- A supplied race-freedom proof must be reused in the generated certificate.
+open Lean in
+run_meta do
+  let proof ← getConstInfo ``recovery_outcomes
+  unless proof.value?.any (fun body => (body.find? (·.isConstOf ``sharedRecovery_raceFree_forall)).isSome) do
+    throwError "the outcome checker discarded the supplied race-freedom proof"
 
 private def check (name : String) (ok : Bool) : IO Unit :=
   unless ok do throw (IO.userError ("Thread acceptance failed: " ++ name))

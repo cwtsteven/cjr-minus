@@ -100,16 +100,18 @@ def racingWrites : Expr := .letE (some "box") (.new [] [int 0])
 
 /-- The child publishes a failure after cleanup. The parent uses the same lock
 to read the shared value, independent of the ordering of a failed get. -/
-def sharedRecovery : Expr := Id.run do
+def recovery (initialValue written increment : Int) : Expr := Id.run do
   let box := Expr.var "box"
   let read := Expr.fieldLoad box 0
-  let update := Expr.seq (.fieldStore box 0 (int 40)) (.throwE (.var "original"))
-  let cleanup := Expr.fieldStore box 0 (.binOp .plus read (int 2))
+  let update := Expr.seq (.fieldStore box 0 (int written)) (.throwE (.var "original"))
+  let cleanup := Expr.fieldStore box 0 (.binOp .plus read (int increment))
   let child := guarded (.tryE update [] (some cleanup))
   let recover := guarded (.ifE (.binOp .refEq (.var "caught") (.var "original")) read (int 0))
-  return withMutex (.letE (some "box") (.new [] [int 0]) (.letE (some "original") first
+  return withMutex (.letE (some "box") (.new [] [int initialValue]) (.letE (some "original") first
     (bindFuture "failed" child (.tryE (.seq (getVar "failed") (int 0))
       [.handler ["FirstException"] (some "caught") recover] none))))
+
+def sharedRecovery := recovery 0 40 2
 
 def programs : List (String × Expr × Int × Nat) :=
   [("spawn_get", basic, 42, 0), ("repeat_get", repeated, 84, 0), ("nested_spawn", nested, 42, 0),

@@ -4,10 +4,10 @@ import Cjr.Cangjie.Emit
 names resolved by the native compiler. They introduce no new core reduction rules. -/
 namespace Cjr.Webview
 
-private def call (name : String) (args : List Expr) : Expr :=
+@[simp] private def call (name : String) (args : List Expr) : Expr :=
   .app (.var name) (.struct [] args)
 
-private def integer (n : Int) : Expr := .val (.lit (.int n))
+@[simp] private def integer (n : Int) : Expr := .val (.lit (.int n))
 
 def openView : Expr := call "uiOpen" []
 def closeView (view : Expr) : Expr := call "uiClose" [view]

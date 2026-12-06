@@ -81,3 +81,25 @@ lean --run Controls.lean controls.cj
 ```
 
 The checked-in [controls.cj](controls.cj) can be built and run independently of this generation step.
+
+## Race-freedom proof
+
+With the repository's pinned Lean toolchain on your path, run this from the repository root.
+
+```sh
+Applications/webview/check-race-freedom.sh
+```
+
+The check builds the proofs, replays the controls fixture, audits the theorem dependencies for unexpected axioms, and compares the emitted Cangjie with the checked-in fixture. Running the compiled application still requires only Cangjie and the browser.
+
+**Guarantee.** The Lean theorem `Cjr.Webview.Direct.controls_raceFree` covers every finite execution prefix of the fully expanded `Controls.program.main`, for every thread schedule and every browser event sequence admitted by the host. It uses the existing concurrent cjrminus machine for ordinary instructions. The proof tracks allocations through substitutions, exception cleanup, spawn, and join. At every prefix, the repository’s race detector returns `none`. This excludes both definite races and conflicts whose ordering would require an edge from a failed future. [Controls proof](Proof/ControlsProof.lean) · [Unmonitored execution and happens-before](Proof/OwnershipTrace.lean)
+
+**Using the library concurrently.** `Cjr.Webview.api_raceFree` is the compositional theorem for clients of the helpers. It permits shared caller data when the caller orders its conflicting accesses, including accesses during argument evaluation. The library model checks a source template against the original expression and runs each literal allocation, store, host read, and free separately on the CJR heap. All other calls and arguments run through the host-aware concurrent machine. [API theorem](Proof/RaceFreedom.lean) · [Caller contract](Proof/Separation.lean) · [Library semantics](Proof/Linked.lean)
+
+- For `fromUtf8 cells count`, supply a nonnegative byte count and keep the range readable with valid UTF-8 throughout the copy. The host reads one integer cell per byte and retains only the copied data. Order any conflicting write or free against the read. For example, join a copying task successfully before freeing its input.
+- For `text caption`, the helper creates and frees its own allocation. `text_readable` derives the buffer precondition from the caller’s obligation to respect private memory. `caption_step_enabled` proves each next byte operation can run, including when another task has just freed a different caption. An empty caption reserves one cell and reads zero bytes. Multibyte captions use the UTF-8 byte count. `Direct.text_raceFree` also checks the expanded helper for every Lean string. [Heap and copy proofs](Proof/Lifetime.lean) · [Private memory across caller steps](Proof/Framing.lean)
+- The controls fixture discharges its caller obligations. The worker’s mutable `running` slot belongs to that thread. The main task and the worker can allocate, copy, and free captions concurrently. [Fixture obligations](Proof/RaceFreedom.lean)
+
+**Host contract.** View handles are opaque to client code. The environment may withhold input, deliver clicks or slider changes, or signal closure. The model allows arbitrary event IDs and values, so the proof also covers the narrower event stream produced by the browser. Host-owned widget updates and queue operations are assumed to be synchronized. The guarantee concerns cjrminus code under this contract. Verification of the handwritten Cangjie synchronization and HTTP implementation is outside its scope. [Host semantics](Proof/Host.lean)
+
+**Execution checks.** Lean checks a concrete execution that opens the view, leaves the worker waiting while the main task sets **Ready**, processes a slider change and a reset click, observes closure, and joins the worker. Every event in that execution passes the detector. Another schedule pauses the main task inside its copy of **Ready** while the worker copies **Level changed** and frees its buffer. Lean checks that the main task’s buffer remains live at the same address. The negative example lets the parent free a borrowed buffer before joining its reader. Lean checks that the worker’s read and the parent’s deallocation on the same cell produce a definite race. [Expanded execution and counterexample](Proof/HostRuns.lean) · [Library-model execution](Proof/LinkedRuns.lean)

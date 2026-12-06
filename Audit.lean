@@ -174,6 +174,41 @@ import Lean.Elab.Command
 #print axioms Cjr.Concurrent.run_sequential_done
 #print axioms Cjr.Concurrent.run_sequential_raised
 
+-- Universal race freedom and counterexamples on the checked concurrent machine.
+#print axioms Cjr.Concurrent.Verification.region_safe
+#print axioms Cjr.Concurrent.Examples.RaceFree.orders_conflicts
+#print axioms Cjr.Concurrent.Examples.Tickets.atomic_raceFree_forall
+#print axioms Cjr.Concurrent.Examples.Tickets.splitLock_raceFree_forall
+#print axioms Cjr.Concurrent.Examples.ParallelSum.joined_raceFree_forall
+#print axioms Cjr.Concurrent.Examples.earlyRead_mainFirst_race
+#print axioms Cjr.Concurrent.Examples.Transfer.ordered_raceFree_forall
+#print axioms Cjr.Concurrent.Examples.Transfer.sourceFirst_raceFree_forall
+#print axioms Cjr.Concurrent.Examples.sharedRecovery_raceFree_forall
+#print axioms Cjr.Concurrent.Examples.registered_threads_raceFree
+#print axioms Cjr.Concurrent.Emission.registered_emissions_raceFree
+#print axioms Cjr.Concurrent.Examples.freeRead_not_raceFree
+#print axioms Cjr.Concurrent.Examples.racingWrites_not_raceFree
+#print axioms Cjr.Concurrent.Examples.failedGetRead_unresolved
+
+-- Observable results of the concurrent examples, over all legal schedules.
+#print axioms Cjr.Concurrent.Verification.runWithSeries_constant
+#print axioms Cjr.Concurrent.Examples.realizes_thread_choices
+#print axioms Cjr.Concurrent.Verification.deterministic_of_single
+#print axioms Cjr.Concurrent.Verification.allChoices
+#print axioms Cjr.Concurrent.Verification.finite_invariant
+#print axioms Cjr.Concurrent.Examples.Tickets.happens_iff
+#print axioms Cjr.Concurrent.Examples.Tickets.deterministic_iff
+#print axioms Cjr.Concurrent.Examples.Tickets.final_counter_deterministic_iff
+#print axioms Cjr.Concurrent.Examples.Transfer.happens_iff
+#print axioms Cjr.Concurrent.Examples.Transfer.ordered_deterministic
+#print axioms Cjr.Concurrent.Examples.Transfer.sourceFirst_nondeterministic
+#print axioms Cjr.Concurrent.Examples.ParallelSum.joined_outcomes
+#print axioms Cjr.Concurrent.Examples.ParallelSum.earlyRead_outcomes
+#print axioms Cjr.Concurrent.Examples.earlyRead_report_order
+#print axioms Cjr.Concurrent.Examples.recovery_deterministic
+#print axioms Cjr.Concurrent.Examples.registered_thread_results
+#print axioms Cjr.Concurrent.Examples.mainExit_timeout
+
 -- Include private and generated declarations from the library's modules.
 open Lean in
 run_cmd do
